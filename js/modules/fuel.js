@@ -375,7 +375,7 @@ const FuelScreens = (function () {
 
     main.innerHTML = `
       ${pageHeader('Abastecimento do estoque', 'Abastece veículos utilizando o combustível do estoque da empresa.')}
-      <section class="kpi-grid">
+      <section class="kpi-grid" id="fuel-stock-kpi">
         ${kpi('Saldo em estoque', Utils.formatQuantity(saldoLitros) + ' L', 'Combustível disponível')}
       </section>
       <form class="card form-grid" id="fuel-stock-form" novalidate>
@@ -397,15 +397,40 @@ const FuelScreens = (function () {
       </form>
       <section class="card">
         <h2>Abastecimentos do estoque</h2>
+        <div class="filter-bar">
+          <label class="field">De<input type="date" id="fuel-stock-from" value="${monthStart}"></label>
+          <label class="field">Até<input type="date" id="fuel-stock-to" value="${today}"></label>
+          <label class="field">Veículo (placa)${UI.searchInput('vehicle', ctx.state, { id: 'fuel-stock-filter-veiculo', placeholder: 'Todos' })}</label>
+          <label class="field">Pesquisar<input type="search" id="fuel-stock-search" placeholder="Código ou responsável"></label>
+          <label class="field">Tanque<select id="fuel-stock-tanque"><option value="">Todos</option><option value="cheio">Cheio</option><option value="parcial">Parcial</option></select></label>
+          <div class="field field-action"><button type="button" class="btn btn-ghost" id="fuel-stock-clear">Limpar filtros</button></div>
+        </div>
         <div id="fuel-stock-list"></div>
       </section>`;
 
     const formEl = main.querySelector('#fuel-stock-form');
+    const isAdmin = Boolean(ctx.user && Array.isArray(ctx.user.permissoes) && ctx.user.permissoes.includes('admin'));
     const renderList = () => {
-      const rows = (ctx.state.abastecimentos || []).slice().sort((a, b) => b.dataHora.localeCompare(a.dataHora));
+      const from = main.querySelector('#fuel-stock-from').value;
+      const to = main.querySelector('#fuel-stock-to').value;
+      const vehicleId = Search.vehicleFilter(ctx.state, main.querySelector('#fuel-stock-filter-veiculo').value);
+      const q = Utils.normalizeText(main.querySelector('#fuel-stock-search').value).toLocaleLowerCase('pt-BR');
+      const tanque = main.querySelector('#fuel-stock-tanque').value;
+      const rows = (ctx.state.abastecimentos || []).filter(r => {
+        const data = String(r.dataHora || '').slice(0, 10);
+        if (from && data < from) return false;
+        if (to && data > to) return false;
+        if (vehicleId && vehicleId !== 'Todos' && r.veiculoId !== vehicleId) return false;
+        if (tanque === 'cheio' && r.tanqueCheio !== true) return false;
+        if (tanque === 'parcial' && r.tanqueCheio === true) return false;
+        const v = Vehicles.find(ctx.state, r.veiculoId);
+        const placa = v ? v.placa : r.veiculoId;
+        if (q && ![r.id, r.responsavel, placa].some(value => String(value || '').toLocaleLowerCase('pt-BR').includes(q))) return false;
+        return true;
+      }).slice().sort((a, b) => b.dataHora.localeCompare(a.dataHora));
       main.querySelector('#fuel-stock-list').innerHTML = table(
         [{ label: 'Data e hora' }, { label: 'Veículo' }, { label: 'Km', align: 'right' }, { label: 'Litros', align: 'right' },
-          { label: 'Valor total', align: 'right' }, { label: 'Responsável' }, { label: 'Tanque' }],
+          { label: 'Valor total', align: 'right' }, { label: 'Responsável' }, { label: 'Tanque' }, ...(isAdmin ? [{ label: 'Ações' }] : [])],
         rows.map(r => {
           const v = Vehicles.find(ctx.state, r.veiculoId);
           return [
@@ -416,9 +441,10 @@ const FuelScreens = (function () {
             money(r.valorTotal),
             esc(r.responsavel),
             r.tanqueCheio ? UI.badge('Cheio', 'ok') : UI.badge('Parcial', 'muted'),
+            ...(isAdmin ? [`<button type="button" class="btn btn-small btn-danger" data-delete-fuel-stock="${esc(r.id)}">Excluir</button>`] : []),
           ];
         }),
-        'Nenhum abastecimento registrado.',
+        'Nenhum abastecimento do estoque corresponde aos filtros.',
       );
     };
 
@@ -465,6 +491,47 @@ const FuelScreens = (function () {
         ctx.toast('Abastecimento do estoque registrado.');
         ctx.refresh();
       });
+    });
+
+    ['#fuel-stock-from', '#fuel-stock-to', '#fuel-stock-tanque'].forEach(selector => {
+      main.querySelector(selector).addEventListener('change', renderList);
+    });
+    main.querySelector('#fuel-stock-filter-veiculo').addEventListener('input', renderList);
+    main.querySelector('#fuel-stock-filter-veiculo').addEventListener('change', renderList);
+    main.querySelector('#fuel-stock-search').addEventListener('input', renderList);
+    main.querySelector('#fuel-stock-clear').addEventListener('click', () => {
+      main.querySelector('#fuel-stock-from').value = monthStart;
+      main.querySelector('#fuel-stock-to').value = today;
+      main.querySelector('#fuel-stock-filter-veiculo').value = '';
+      main.querySelector('#fuel-stock-search').value = '';
+      main.querySelector('#fuel-stock-tanque').value = '';
+      renderList();
+    });
+    main.querySelector('#fuel-stock-list').addEventListener('click', async event => {
+      const button = event.target.closest('[data-delete-fuel-stock]');
+      if (!button) return;
+      if (!isAdmin) {
+        ctx.toast('Somente administradores podem excluir abastecimentos do estoque.', 'error');
+        return;
+      }
+      const id = button.dataset.deleteFuelStock;
+      const registro = Fuel.find(ctx.state, id);
+      if (!registro || !String(registro.posto || '').toLocaleLowerCase('pt-BR').includes('estoque')) return;
+      if (!UI.confirmAction(`Excluir o abastecimento de ${Utils.formatQuantity(registro.litros)} litros deste veículo? O saldo do estoque será recomposto.`)) return;
+      button.disabled = true;
+      const result = Fuel.remove(ctx.state, id);
+      if (!result.ok) {
+        ctx.toast(result.errors.join(' '), 'error');
+        button.disabled = false;
+        return;
+      }
+      const ok = await ctx.save();
+      if (!ok) {
+        ctx.refresh();
+        return;
+      }
+      ctx.toast('Abastecimento do estoque excluído; saldo recalculado.');
+      ctx.refresh();
     });
 
     renderList();
