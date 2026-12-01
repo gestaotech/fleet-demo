@@ -234,6 +234,25 @@ async function responderGravacao(req, res, sessao) {
     throw new ApiError(403, "EXCLUSAO_RESTRITA", "Somente administradores podem excluir retiradas de peças.");
   }
 
+  const abastecimentosAtuais = atual.state.abastecimentos || [];
+  const abastecimentosNovos = novo.abastecimentos || [];
+  const idsAbastecimentosNovos = new Set(abastecimentosNovos.map((abastecimento) => abastecimento.id));
+  const abastecimentosExcluidos = abastecimentosAtuais.filter((abastecimento) => !idsAbastecimentosNovos.has(abastecimento.id));
+  if (abastecimentosExcluidos.length && !sessao.permissoes.includes("admin")) {
+    await registrarAuditoria({
+      acao: "ABASTECIMENTO_EXCLUSAO_NEGADA",
+      entidade: "abastecimentos",
+      entidadeId: sessao.empresa.id,
+      resultado: "DENIED",
+      usuarioId: sessao.usuario.id,
+      empresaId: sessao.empresa.id,
+      metadados: { ids: abastecimentosExcluidos.map((abastecimento) => abastecimento.id) },
+      ipHash: hashIp(req),
+      userAgent: userAgent(req),
+    });
+    throw new ApiError(403, "EXCLUSAO_RESTRITA", "Somente administradores podem excluir abastecimentos.");
+  }
+
   const entradasAtuais = atual.state.entradasCombustivel || [];
   const entradasNovas = novo.entradasCombustivel || [];
   const idsEntradasNovas = new Set(entradasNovas.map((entrada) => entrada.id));
