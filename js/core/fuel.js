@@ -134,14 +134,29 @@ const Fuel = (function () {
     return { ok: true, value: record };
   }
 
-  /* filtros: { veiculoId, from, to } — período sobre a data e hora do abastecimento */
+  function remove(state, id) {
+    const index = state.abastecimentos.findIndex(a => a.id === id);
+    if (index < 0) return { ok: false, errors: ['Abastecimento não encontrado.'] };
+    const [record] = state.abastecimentos.splice(index, 1);
+    return { ok: true, value: record };
+  }
+
+  /* filtros: { veiculoId, from, to, q, tanque } — período sobre a data e hora do abastecimento */
   function list(state, filters = {}) {
     return state.abastecimentos
       .filter(a => !filters.veiculoId || filters.veiculoId === 'Todos' || a.veiculoId === filters.veiculoId)
       .filter(a => Utils.inPeriod(a.dataHora, filters.from, filters.to))
+      .filter(a => !filters.tanque || (filters.tanque === 'cheio' ? a.tanqueCheio === true : a.tanqueCheio !== true))
       .map(a => {
         const vehicle = Vehicles.find(state, a.veiculoId);
         return { ...a, veiculoPlaca: vehicle ? vehicle.placa : a.veiculoId };
+      })
+      .filter(a => {
+        const termo = Utils.normalizeText(filters.q || '').toLocaleLowerCase('pt-BR');
+        if (!termo) return true;
+        return [a.id, a.veiculoPlaca, a.posto, a.responsavel].some(valor =>
+          String(valor || '').toLocaleLowerCase('pt-BR').includes(termo)
+        );
       })
       .sort((a, b) => b.dataHora.localeCompare(a.dataHora));
   }
@@ -205,6 +220,6 @@ const Fuel = (function () {
 
   return {
     TOLERANCIA_VALOR, find, recordsOf, currentKm, validate,
-    create, update, list, summary, consumption, normalizeDecimalInput,
+    create, update, remove, list, summary, consumption, normalizeDecimalInput,
   };
 })();
