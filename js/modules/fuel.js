@@ -34,6 +34,10 @@ const FuelScreens = (function () {
           <label class="field">De<input type="date" id="fuel-from" value="${monthStart}"></label>
           <label class="field">Até<input type="date" id="fuel-to" value="${today}"></label>
           <label class="field">Veículo (placa)${UI.searchInput('vehicle', ctx.state, { id: 'fuel-veiculo', placeholder: 'Todas' })}</label>
+          <label class="field">Pesquisar<input type="search" id="fuel-search" placeholder="Código, posto ou responsável"></label>
+          <label class="field">Tanque
+            <select id="fuel-tanque"><option value="">Todos</option><option value="cheio">Cheio</option><option value="parcial">Parcial</option></select>
+          </label>
           <div class="field field-action">
             <button type="button" class="btn btn-ghost" id="fuel-clear">Limpar filtros</button>
           </div>
@@ -53,6 +57,8 @@ const FuelScreens = (function () {
       from: main.querySelector('#fuel-from').value,
       to: main.querySelector('#fuel-to').value,
       veiculoId: Search.vehicleFilter(ctx.state, main.querySelector('#fuel-veiculo').value),
+      q: main.querySelector('#fuel-search').value,
+      tanque: main.querySelector('#fuel-tanque').value,
     });
 
     const render = () => {
@@ -66,10 +72,11 @@ const FuelScreens = (function () {
         kpi('Preço médio por litro', resumo.precoMedio === null ? '—' : money(resumo.precoMedio)),
       ].join('');
 
+      const isAdmin = Boolean(ctx.user && Array.isArray(ctx.user.permissoes) && ctx.user.permissoes.includes('admin'));
       main.querySelector('#fuel-list').innerHTML = table(
         [{ label: 'Data e hora' }, { label: 'Veículo' }, { label: 'Km', align: 'right' }, { label: 'Litros', align: 'right' },
           { label: 'Preço/litro', align: 'right' }, { label: 'Valor total', align: 'right' }, { label: 'Posto' },
-          { label: 'Responsável' }, { label: 'Tanque' }, { label: '' }],
+          { label: 'Responsável' }, { label: 'Tanque' }, { label: 'Editar' }, ...(isAdmin ? [{ label: 'Ações' }] : [])],
         rows.map(r => [
           Utils.formatDateTime(r.dataHora),
           esc(r.veiculoPlaca),
@@ -81,6 +88,7 @@ const FuelScreens = (function () {
           esc(r.responsavel),
           r.tanqueCheio ? UI.badge('Cheio', 'ok') : UI.badge('Parcial', 'muted'),
           `<a class="link" href="#/combustivel/${esc(r.id)}/editar">Editar</a>`,
+          ...(isAdmin ? [`<button type="button" class="btn btn-small btn-danger" data-delete-fuel="${esc(r.id)}">Excluir</button>`] : []),
         ]),
         'Nenhum abastecimento no período selecionado.',
       );
@@ -109,10 +117,40 @@ const FuelScreens = (function () {
     main.querySelector('#fuel-to').addEventListener('change', render);
     main.querySelector('#fuel-veiculo').addEventListener('input', render);
     main.querySelector('#fuel-veiculo').addEventListener('change', render);
+    main.querySelector('#fuel-search').addEventListener('input', render);
+    main.querySelector('#fuel-tanque').addEventListener('change', render);
+    main.querySelector('#fuel-list').addEventListener('click', async event => {
+      const button = event.target.closest('[data-delete-fuel]');
+      if (!button) return;
+      if (!ctx.user || !Array.isArray(ctx.user.permissoes) || !ctx.user.permissoes.includes('admin')) {
+        ctx.toast('Somente administradores podem excluir abastecimentos.', 'error');
+        return;
+      }
+      const id = button.dataset.deleteFuel;
+      const registro = Fuel.find(ctx.state, id);
+      if (!registro) return;
+      if (!UI.confirmAction(`Excluir o abastecimento de ${Utils.formatQuantity(registro.litros)} litros do veículo ${registro.veiculoId} em ${Utils.formatDateTime(registro.dataHora)}? Esta ação não pode ser desfeita.`)) return;
+      button.disabled = true;
+      const result = Fuel.remove(ctx.state, id);
+      if (!result.ok) {
+        ctx.toast(result.errors.join(' '), 'error');
+        button.disabled = false;
+        return;
+      }
+      const ok = await ctx.save();
+      if (!ok) {
+        ctx.refresh();
+        return;
+      }
+      ctx.toast('Abastecimento excluído.');
+      ctx.refresh();
+    });
     main.querySelector('#fuel-clear').addEventListener('click', () => {
       main.querySelector('#fuel-from').value = monthStart;
       main.querySelector('#fuel-to').value = today;
       main.querySelector('#fuel-veiculo').value = '';
+      main.querySelector('#fuel-search').value = '';
+      main.querySelector('#fuel-tanque').value = '';
       render();
     });
     render();
