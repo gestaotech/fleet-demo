@@ -516,7 +516,7 @@ const FuelScreens = (function () {
       }
       const id = button.dataset.deleteFuelStock;
       const registro = Fuel.find(ctx.state, id);
-      if (!registro || !String(registro.posto || '').toLocaleLowerCase('pt-BR').includes('estoque')) return;
+      if (!registro) return;
       if (!UI.confirmAction(`Excluir o abastecimento de ${Utils.formatQuantity(registro.litros)} litros deste veículo? O saldo do estoque será recomposto.`)) return;
       button.disabled = true;
       const result = Fuel.remove(ctx.state, id);
