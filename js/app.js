@@ -271,8 +271,28 @@ const App = (function () {
   function mount(html) {
     document.getElementById('app').innerHTML = html;
     const toggle = document.getElementById('menu-toggle');
+    const sidebar = document.getElementById('sidebar');
     if (toggle) {
-      toggle.addEventListener('click', () => document.body.classList.toggle('nav-open'));
+      toggle.setAttribute('aria-controls', 'sidebar');
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.addEventListener('click', () => {
+        const aberto = document.body.classList.toggle('nav-open');
+        toggle.setAttribute('aria-expanded', String(aberto));
+        toggle.setAttribute('aria-label', aberto ? 'Fechar menu' : 'Abrir menu');
+        toggle.textContent = aberto ? 'Fechar' : 'Menu';
+      });
+    }
+    if (sidebar) {
+      sidebar.addEventListener('click', event => {
+        if (event.target.closest('a')) {
+          document.body.classList.remove('nav-open');
+          if (toggle) {
+            toggle.setAttribute('aria-expanded', 'false');
+            toggle.setAttribute('aria-label', 'Abrir menu');
+            toggle.textContent = 'Menu';
+          }
+        }
+      });
     }
     const logout = document.getElementById('logout-btn');
     if (logout) logout.addEventListener('click', logout_);
