@@ -215,6 +215,23 @@ async function responderGravacao(req, res, sessao) {
     }
   }
 
+  const idsPecasExternasNovas = new Set((novo.pecasExternas || []).map((peca) => peca.id));
+  const pecasExternasExcluidas = (atual.state.pecasExternas || []).filter((peca) => !idsPecasExternasNovas.has(peca.id));
+  if (pecasExternasExcluidas.length && !sessao.permissoes.includes("admin")) {
+    await registrarAuditoria({
+      acao: "PECA_EXTERNA_EXCLUSAO_NEGADA",
+      entidade: "pecasExternas",
+      entidadeId: sessao.empresa.id,
+      resultado: "DENIED",
+      usuarioId: sessao.usuario.id,
+      empresaId: sessao.empresa.id,
+      metadados: { ids: pecasExternasExcluidas.map((peca) => peca.id) },
+      ipHash: hashIp(req),
+      userAgent: userAgent(req),
+    });
+    throw new ApiError(403, "EXCLUSAO_RESTRITA", "Somente administradores podem excluir registros de peças externas.");
+  }
+
   const idsMovimentacoesNovas = new Set((novo.movimentacoes || []).map((movimento) => movimento.id));
   const retiradasExcluidas = (atual.state.movimentacoes || []).filter((movimento) =>
     movimento.tipo === "Saida" && !idsMovimentacoesNovas.has(movimento.id)
