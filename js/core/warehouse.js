@@ -215,7 +215,7 @@ const Warehouse = (function () {
     if (!veiculo) errors.push('Informe a placa do veículo de destino.');
     else if (!Vehicles.isActive(veiculo)) errors.push('Veículo inativo não pode receber peças do almoxarifado.');
     if (data.manutencaoId && !manutencao) errors.push('A manutenção informada não foi encontrada.');
-    else if (manutencao && !Maintenance.isOpen(manutencao)) errors.push('A manutenção informada não está aberta.');
+    else if (manutencao && !Maintenance.isOpen(manutencao) && (!existing || existing.manutencaoId !== manutencao.id)) errors.push('A manutenção informada não está aberta.');
     else if (manutencao && veiculo && manutencao.veiculoId !== veiculo.id) errors.push('A manutenção informada pertence a outro veículo.');
     if (!Number.isFinite(quantidade) || quantidade <= 0) {
       errors.push('Informe uma quantidade maior que zero (use fração, como 1/2, se necessário).');
@@ -386,8 +386,10 @@ const Warehouse = (function () {
   }
 
   /* Peça de fora do almoxarifado: não altera saldo; entra apenas nos custos do veículo. */
-  function registerExternalPart(state, data) {
+  function registerExternalPart(state, data, existingId = null) {
     const errors = [];
+    const existing = existingId ? (state.pecasExternas || []).find(item => item.id === existingId) : null;
+    if (existingId && !existing) return { ok: false, errors: ['Peça externa não encontrada.'] };
     const veiculo = Vehicles.find(state, data.veiculoId);
     const manutencao = data.manutencaoId ? Maintenance.find(state, data.manutencaoId) : null;
     const descricao = Utils.normalizeText(data.descricao);
@@ -408,7 +410,7 @@ const Warehouse = (function () {
     if (errors.length) return { ok: false, errors };
 
     const external = {
-      id: Utils.nextId('EXT', state.pecasExternas, 3),
+      id: existing ? existing.id : Utils.nextId('EXT', state.pecasExternas, 3),
       veiculoId: veiculo.id,
       manutencaoId: manutencao ? manutencao.id : null,
       descricao,
@@ -418,8 +420,24 @@ const Warehouse = (function () {
       responsavel,
       motivo: Utils.normalizeText(data.motivo),
     };
-    state.pecasExternas.push(external);
+    if (existing) {
+      const index = state.pecasExternas.findIndex(item => item.id === existing.id);
+      state.pecasExternas[index] = external;
+    } else {
+      state.pecasExternas.push(external);
+    }
     return { ok: true, value: external };
+  }
+
+  function updateExternalPart(state, id, data) {
+    return registerExternalPart(state, data, id);
+  }
+
+  function deleteExternalPart(state, id) {
+    const index = (state.pecasExternas || []).findIndex(item => item.id === id);
+    if (index < 0) return { ok: false, errors: ['Peça externa não encontrada.'] };
+    const [removed] = state.pecasExternas.splice(index, 1);
+    return { ok: true, value: removed };
   }
 
   /* Histórico da peça em ordem cronológica estável, com saldo acumulado após cada movimento. */
@@ -485,7 +503,7 @@ const Warehouse = (function () {
   return {
     findPart, balance, isLowStock, inventory, filterInventory,
     validatePart, createPart, updatePart, deletePart, addEntry, validateAdjustment, addAdjustment,
-    validateWithdrawal, registerWithdrawal, registerWithdrawals, registerSpendingWithdrawal, listTools, createTool, loanTool, returnTool, registerExternalPart,
+    validateWithdrawal, registerWithdrawal, registerWithdrawals, registerSpendingWithdrawal, listTools, createTool, loanTool, returnTool, registerExternalPart, updateExternalPart, deleteExternalPart,
     movementsOf, withdrawals, deleteWithdrawal, externalParts,
   };
 })();
