@@ -114,8 +114,8 @@ const WarehouseScreens = (function () {
   }
 
   function externalFormHtml(state, opts = {}) {
-    const fixed = opts.maintenance || null;
     const editing = opts.record || null;
+    const fixed = opts.maintenance || (editing ? { veiculoId: editing.veiculoId, id: editing.manutencaoId || '' } : null);
     const vehicleField = fixed
       ? `<input type="hidden" name="veiculoId" value="${esc(fixed.veiculoId)}">
          <input type="hidden" name="manutencaoId" value="${esc(fixed.id)}">
