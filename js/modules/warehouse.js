@@ -115,6 +115,7 @@ const WarehouseScreens = (function () {
 
   function externalFormHtml(state, opts = {}) {
     const fixed = opts.maintenance || null;
+    const editing = opts.record || null;
     const vehicleField = fixed
       ? `<input type="hidden" name="veiculoId" value="${esc(fixed.veiculoId)}">
          <input type="hidden" name="manutencaoId" value="${esc(fixed.id)}">
@@ -125,13 +126,16 @@ const WarehouseScreens = (function () {
       <form class="card form-grid" data-form="external" novalidate>
         <div class="form-errors full"></div>
         ${vehicleField}
-        <label class="field full">Descrição da peça<input name="descricao" required placeholder="Ex.: Lâmpada de farol especial"></label>
-        <label class="field">Quantidade<input name="quantidade" type="number" min="1" step="1" inputmode="numeric" required></label>
-        <label class="field">Valor unitário (R$)<input name="valorUnitario" inputmode="decimal" required placeholder="0,00"></label>
-        <label class="field">Data de aquisição ou utilização<input name="data" type="date" required value="${Utils.todayIso()}"></label>
-        <label class="field">Responsável pela solicitação<input name="responsavel" required></label>
-        <label class="field full">Motivo ou observação<input name="motivo" placeholder="Por que a peça não veio do almoxarifado?"></label>
-        <div class="form-actions full"><button class="btn btn-primary" type="submit">Registrar peça externa</button></div>
+        <label class="field full">Descrição da peça<input name="descricao" required placeholder="Ex.: Lâmpada de farol especial" value="${esc(editing?.descricao || '')}"></label>
+        <label class="field">Quantidade<input name="quantidade" type="number" min="1" step="1" inputmode="numeric" required value="${esc(editing?.quantidade ?? '')}"></label>
+        <label class="field">Valor unitário (R$)<input name="valorUnitario" inputmode="decimal" required placeholder="0,00" value="${esc(editing ? moneyInput(editing.valorUnitario) : '')}"></label>
+        <label class="field">Data de aquisição ou utilização<input name="data" type="date" required value="${esc(editing?.data || Utils.todayIso())}"></label>
+        <label class="field">Responsável pela solicitação<input name="responsavel" required value="${esc(editing?.responsavel || '')}"></label>
+        <label class="field full">Motivo ou observação<input name="motivo" placeholder="Por que a peça não veio do almoxarifado?" value="${esc(editing?.motivo || '')}"></label>
+        <div class="form-actions full">
+          <button class="btn btn-ghost" type="button" data-cancel-external>Cancelar</button>
+          <button class="btn btn-primary" type="submit">${editing ? 'Salvar alterações' : 'Registrar peça externa'}</button>
+        </div>
       </form>`;
   }
 
@@ -148,7 +152,9 @@ const WarehouseScreens = (function () {
       const data = readForm(form);
       const result = opts.maintenance
         ? Maintenance.registerExternalPart(ctx.state, opts.maintenance.id, data)
-        : Warehouse.registerExternalPart(ctx.state, data);
+        : (opts.record
+          ? Warehouse.updateExternalPart(ctx.state, opts.record.id, data)
+          : Warehouse.registerExternalPart(ctx.state, data));
       if (!result.ok) {
         UI.showErrors(form.querySelector('.form-errors'), result.errors);
         form.dataset.sending = '';
@@ -157,10 +163,12 @@ const WarehouseScreens = (function () {
       }
       ctx.save().then(ok => {
         if (!ok) return;
-        ctx.toast('Peça externa registrada. O saldo do almoxarifado não foi alterado.');
+        ctx.toast(opts.record ? 'Peça externa atualizada.' : 'Peça externa registrada. O saldo do almoxarifado não foi alterado.');
         onDone(result.value);
       });
     });
+    const cancel = form.querySelector('[data-cancel-external]');
+    if (cancel) cancel.addEventListener('click', () => onDone(null));
   }
 
   function stock(main, params, ctx) {
@@ -553,26 +561,57 @@ const WarehouseScreens = (function () {
     main.querySelector('#external-form-slot').innerHTML = externalFormHtml(ctx.state);
     bindExternalForm(main.querySelector('[data-form="external"]'), ctx, {}, () => ctx.refresh());
 
-    const rows = Warehouse.externalParts(ctx.state).map(e => {
-      const vehicle = Vehicles.find(ctx.state, e.veiculoId);
-      return [
-        Utils.formatDate(e.data),
-        esc(e.descricao),
-        String(e.quantidade),
-        money(e.valorUnitario),
-        money(e.valorTotal),
-        esc(vehicle ? vehicle.placa : e.veiculoId),
-        e.manutencaoId ? esc(e.manutencaoId) : '—',
-        esc(e.responsavel),
-        esc(e.motivo || '—'),
-      ];
+    const renderExternalList = () => {
+      const podeExcluir = Boolean(ctx.user && ctx.user.permissoes.includes('admin'));
+      const rows = Warehouse.externalParts(ctx.state).map(e => {
+        const vehicle = Vehicles.find(ctx.state, e.veiculoId);
+        return {
+          cells: [
+            Utils.formatDate(e.data), esc(e.descricao), String(e.quantidade), money(e.valorUnitario), money(e.valorTotal),
+            esc(vehicle ? vehicle.placa : e.veiculoId), e.manutencaoId ? esc(e.manutencaoId) : '—',
+            esc(e.responsavel), esc(e.motivo || '—'),
+          ],
+          footer: `<button type="button" class="btn btn-ghost btn-sm" data-edit-external="${esc(e.id)}">Editar</button>
+            ${podeExcluir ? `<button type="button" class="btn btn-danger btn-sm" data-delete-external="${esc(e.id)}">Excluir</button>` : ''}`,
+        };
+      });
+      main.querySelector('#external-list').innerHTML = table(
+        [{ label: 'Data' }, { label: 'Descrição' }, { label: 'Qtd.', align: 'right' }, { label: 'Valor unit.', align: 'right' },
+          { label: 'Total', align: 'right' }, { label: 'Veículo' }, { label: 'Manutenção' }, { label: 'Responsável' }, { label: 'Motivo' }],
+        rows, 'Nenhuma peça externa registrada.',
+      );
+    };
+    const showEditForm = record => {
+      const slot = main.querySelector('#external-form-slot');
+      slot.innerHTML = externalFormHtml(ctx.state, { record });
+      bindExternalForm(slot.querySelector('[data-form="external"]'), ctx, { record }, () => {
+        slot.innerHTML = externalFormHtml(ctx.state);
+        bindExternalForm(slot.querySelector('[data-form="external"]'), ctx, {}, () => ctx.refresh());
+        renderExternalList();
+      });
+    };
+    main.querySelector('#external-list').addEventListener('click', event => {
+      const editButton = event.target.closest('[data-edit-external]');
+      const deleteButton = event.target.closest('[data-delete-external]');
+      if (editButton) {
+        const record = ctx.state.pecasExternas.find(item => item.id === editButton.dataset.editExternal);
+        if (record) showEditForm(record);
+        return;
+      }
+      if (deleteButton) {
+        if (!ctx.user || !ctx.user.permissoes.includes('admin')) {
+          ctx.toast('Somente administradores podem excluir peças externas.', 'error');
+          return;
+        }
+        const id = deleteButton.dataset.deleteExternal;
+        if (!UI.confirmAction('Excluir este registro de peça externa? Esta ação não poderá ser desfeita.')) return;
+        const result = Warehouse.deleteExternalPart(ctx.state, id);
+        if (!result.ok) { ctx.toast(result.errors[0], 'error'); return; }
+        deleteButton.disabled = true;
+        ctx.save().then(ok => { if (ok) { ctx.toast('Registro de peça externa excluído.'); ctx.refresh(); } });
+      }
     });
-    main.querySelector('#external-list').innerHTML = table(
-      [{ label: 'Data' }, { label: 'Descrição' }, { label: 'Qtd.', align: 'right' }, { label: 'Valor unit.', align: 'right' },
-        { label: 'Total', align: 'right' }, { label: 'Veículo' }, { label: 'Manutenção' }, { label: 'Responsável' }, { label: 'Motivo' }],
-      rows,
-      'Nenhuma peça externa registrada.',
-    );
+    renderExternalList();
   }
 
   function usedParts(main, params, ctx) {
