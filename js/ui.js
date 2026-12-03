@@ -183,6 +183,95 @@ const UI = (function () {
     return () => syncs.forEach(sync => sync());
   }
 
+  /*
+   * Em telas touch, substitui menus nativos de seleção por uma folha flutuante.
+   * O valor original continua no controle do formulário e dispara os eventos esperados.
+   */
+  function bindMobilePickers(root) {
+    if (!root || root.dataset.mobilePickersBound === 'true') return;
+    root.dataset.mobilePickersBound = 'true';
+    let overlay = null;
+    let activeControl = null;
+
+    function closePicker() {
+      if (overlay) overlay.remove();
+      overlay = null;
+      activeControl = null;
+    }
+
+    function openPicker(control) {
+      if (!window.matchMedia('(max-width: 860px)').matches || control.disabled) return;
+      const isSelect = control.tagName === 'SELECT';
+      const sourceOptions = isSelect
+        ? [...control.options].filter(option => !option.disabled)
+        : [...document.querySelectorAll('#' + CSS.escape(control.getAttribute('list') || ''))].flatMap(list => [...list.querySelectorAll('option')]);
+      if (!sourceOptions.length) return;
+      closePicker();
+      activeControl = control;
+      const label = control.closest('label')?.childNodes[0]?.textContent?.trim()
+        || control.getAttribute('aria-label') || control.name || 'Selecione uma opção';
+      overlay = document.createElement('div');
+      overlay.className = 'mobile-picker-backdrop';
+      overlay.innerHTML = `
+        <section class="mobile-picker" role="dialog" aria-modal="true" aria-label="${esc(label)}">
+          <header class="mobile-picker-header">
+            <strong>${esc(label)}</strong>
+            <button type="button" class="mobile-picker-close" aria-label="Fechar seleção">×</button>
+          </header>
+          <input class="mobile-picker-search" type="search" placeholder="Pesquisar opção..." aria-label="Pesquisar opções">
+          <div class="mobile-picker-options" role="listbox"></div>
+        </section>`;
+      document.body.appendChild(overlay);
+      const search = overlay.querySelector('.mobile-picker-search');
+      const list = overlay.querySelector('.mobile-picker-options');
+
+      function renderOptions(term = '') {
+        const normalized = Utils.normalizeText(term);
+        const matches = sourceOptions.filter(option => Utils.normalizeText(option.label || option.textContent).includes(normalized));
+        list.innerHTML = matches.length ? matches.map((option, index) => {
+          const value = option.value;
+          const text = option.label || option.textContent;
+          const selected = isSelect ? control.value === value : control.value === value;
+          return `<button type="button" class="mobile-picker-option${selected ? ' is-selected' : ''}" role="option" aria-selected="${selected}" data-option-index="${index}">${esc(text)}</button>`;
+        }).join('') : '<p class="mobile-picker-empty">Nenhuma opção encontrada.</p>';
+        [...list.querySelectorAll('[data-option-index]')].forEach((button, index) => {
+          button.addEventListener('click', () => {
+            const option = matches[index];
+            if (isSelect) {
+              control.value = option.value;
+              control.dispatchEvent(new Event('input', { bubbles: true }));
+              control.dispatchEvent(new Event('change', { bubbles: true }));
+            } else {
+              control.value = option.value;
+              control.dispatchEvent(new Event('input', { bubbles: true }));
+              control.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+            closePicker();
+          });
+        });
+      }
+
+      renderOptions();
+      search.addEventListener('input', () => renderOptions(search.value));
+      overlay.querySelector('.mobile-picker-close').addEventListener('click', closePicker);
+      overlay.addEventListener('click', event => { if (event.target === overlay) closePicker(); });
+      search.focus({ preventScroll: true });
+    }
+
+    root.addEventListener('click', event => {
+      const control = event.target.closest('select, input[list]');
+      if (!control || !root.contains(control)) return;
+      if (window.matchMedia('(max-width: 860px)').matches) {
+        event.preventDefault();
+        openPicker(control);
+      }
+    });
+
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && overlay) closePicker();
+    });
+  }
+
   function toast(message, tone = 'success') {
     const region = document.getElementById('toast-region');
     if (!region) return;
