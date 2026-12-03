@@ -258,14 +258,14 @@ const UI = (function () {
       search.focus({ preventScroll: true });
     }
 
-    root.addEventListener('click', event => {
+    root.addEventListener('pointerdown', event => {
       const control = event.target.closest('select, input[list]');
       if (!control || !root.contains(control)) return;
       if (window.matchMedia('(max-width: 860px)').matches) {
         event.preventDefault();
         openPicker(control);
       }
-    });
+    }, true);
 
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape' && overlay) closePicker();
