@@ -108,7 +108,7 @@ const UI = (function () {
         .filter(v => !apenasAtivos || v.situacao === 'Ativo')
         .map(v => ({ value: v.placa, label: `${v.marca}${v.situacao === 'Inativo' ? ' (inativo)' : ''}` }));
     }
-    return state.pecas.map(p => ({ value: p.codigo, label: p.descricao }));
+    return state.pecas.map(p => ({ value: p.codigo, label: `${p.descricao}${p.palavrasChave ? ` — ${p.palavrasChave}` : ''}` }));
   }
 
   function searchText(kind, state, id) {
