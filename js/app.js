@@ -53,6 +53,7 @@ const App = (function () {
     reportMaintenance: ReportScreens.maintenances,
     reportFuel: ReportScreens.fuel,
     reportOil: ReportScreens.oil,
+    reportExternalSpending: ReportScreens.externalSpending,
     reportFull: ReportScreens.full,
   };
 
@@ -97,7 +98,7 @@ const App = (function () {
     { id: 'veiculos', numero: '3', titulo: 'Veículos', texto: 'Cadastro da frota e histórico integrado de cada veículo.' },
     { id: 'manutencao', numero: '4', titulo: 'Manutenção de veículos', texto: 'Manutenções com quilometragem e controle de trocas de óleo.' },
     { id: 'combustivel', numero: '5', titulo: 'Combustível', texto: 'Abastecimentos, preço por litro, gastos e consumo médio.' },
-    { id: 'relatorios', numero: '6', titulo: 'Relatórios', texto: 'Oito relatórios, incluindo combustível e trocas de óleo.' },
+    { id: 'relatorios', numero: '6', titulo: 'Relatórios', texto: 'Nove relatórios, incluindo gastos externos, combustível e trocas de óleo.' },
   ];
 
   function currentUser() {
