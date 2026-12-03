@@ -55,7 +55,7 @@ const Warehouse = (function () {
   function filterInventory(rows, filters = {}) {
     const termo = Utils.searchKey(filters.termo);
     return rows.filter(r => {
-      if (termo && !Utils.searchKey(`${r.codigo} ${r.descricao}`).includes(termo)) return false;
+      if (termo && !Utils.searchKey(`${r.codigo} ${r.descricao} ${r.palavrasChave || ''}`).includes(termo)) return false;
       if (filters.situacao === 'Baixo' && !r.baixo) return false;
       if (filters.situacao === 'Zerado' && r.saldo > 0) return false;
       if (filters.uso && filters.uso !== 'Todos' && r.situacaoUso !== filters.uso) return false;
@@ -78,7 +78,10 @@ const Warehouse = (function () {
     if (!Number.isFinite(estoqueMinimo)) errors.push('Informe o estoque mínimo como número inteiro (zero ou maior).');
     if (!Utils.isValidDate(dataEntrada)) errors.push('Informe uma data de entrada válida.');
 
-    return { errors, value: { codigo, descricao, valorUnitario, estoqueMinimo, dataEntrada, observacao: Utils.normalizeText(data.observacao) } };
+    const palavrasChave = Utils.normalizeText(data.palavrasChave);
+    if (palavrasChave.length > 300) errors.push('As palavras-chave devem ter no máximo 300 caracteres.');
+
+    return { errors, value: { codigo, descricao, palavrasChave, valorUnitario, estoqueMinimo, dataEntrada, observacao: Utils.normalizeText(data.observacao) } };
   }
 
   function createPart(state, data) {
