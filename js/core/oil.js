@@ -75,7 +75,12 @@ const Oil = (function () {
 
   /* Custo total da troca, considerando a origem (própria ou retirada do estoque). */
   function totalCost(state, troca) {
-    return troca.movimentacaoId ? withdrawalCost(state, troca) : ownCost(troca);
+    const principal = troca.movimentacaoId ? withdrawalCost(state, troca) : ownCost(troca);
+    const extras = Array.isArray(troca.extraMovimentacaoIds) ? troca.extraMovimentacaoIds.reduce((sum, id) => {
+      const movement = state.movimentacoes.find(item => item.id === id);
+      return sum + (movement ? Utils.round2(Number(movement.quantidade) * Number(movement.valorUnitario)) : 0);
+    }, 0) : 0;
+    return Utils.round2(principal + extras);
   }
 
   /*
@@ -175,6 +180,20 @@ const Oil = (function () {
       if (!Number.isFinite(valorUnitario) || valorUnitario < 0) errors.push('Informe um valor unitário válido (zero ou maior).');
     }
 
+    const extras = Array.isArray(data.pecasExtras) ? data.pecasExtras : [];
+    const extraIds = new Set();
+    extras.forEach((item, index) => {
+      const part = item && item.pecaId ? Warehouse.findPart(state, item.pecaId) : null;
+      const qty = Utils.parseQuantidade(item && item.quantidade);
+      if (!part) errors.push('Selecione uma peça extra válida na linha ' + (index + 1) + '.');
+      if (!Number.isFinite(qty) || qty <= 0) errors.push('Informe uma quantidade válida para a peça extra na linha ' + (index + 1) + '.');
+      if (part && extraIds.has(part.id)) errors.push('A peça extra ' + part.descricao + ' foi selecionada mais de uma vez.');
+      if (part) {
+        extraIds.add(part.id);
+        if (Number.isFinite(qty) && qty > 0 && qty > Warehouse.balance(state, part.id)) errors.push('Estoque insuficiente de ' + part.descricao + ': disponível ' + Warehouse.balance(state, part.id) + ', solicitado ' + qty + '.');
+      }
+    });
+
     if (manutencaoId) {
       const manutencao = Maintenance.find(state, manutencaoId);
       if (!manutencao) errors.push('Manutenção vinculada não encontrada.');
@@ -197,6 +216,7 @@ const Oil = (function () {
         intervaloMeses,
         manutencaoId,
         pecaId,
+        pecasExtras: extras.map(item => ({ pecaId: item.pecaId, quantidade: item.quantidade })),
       },
     };
   }
@@ -228,11 +248,19 @@ const Oil = (function () {
       valorUnitario = peca.valorUnitario;
     }
 
+    const extraMovimentacaoIds = [];
+    for (const extra of checked.value.pecasExtras || []) {
+      const withdrawal = Warehouse.registerWithdrawal(state, {
+        pecaId: extra.pecaId, quantidade: extra.quantidade, veiculoId: checked.value.veiculoId,
+        manutencaoId: checked.value.manutencaoId || null, responsavel: checked.value.responsavel,
+        data: checked.value.data, observacao: 'Peça extra da troca de óleo em ' + (veiculo ? veiculo.placa : checked.value.veiculoId),
+      });
+      if (!withdrawal.ok) return { ok: false, errors: withdrawal.errors };
+      extraMovimentacaoIds.push(withdrawal.value.id);
+    }
     const record = {
       id: Utils.nextId('OLE', state.trocasOleo, 4),
-      ...checked.value,
-      valorUnitario,
-      movimentacaoId,
+      ...checked.value, valorUnitario, movimentacaoId, extraMovimentacaoIds,
     };
     state.trocasOleo.push(record);
     return { ok: true, value: record };
@@ -246,7 +274,7 @@ const Oil = (function () {
     }
     const checked = validate(state, data, id);
     if (checked.errors.length) return { ok: false, errors: checked.errors };
-    Object.assign(record, checked.value, { movimentacaoId: null });
+    Object.assign(record, checked.value, { movimentacaoId: null, extraMovimentacaoIds: [] });
     return { ok: true, value: record };
   }
 
