@@ -10,6 +10,7 @@ const ReportScreens = (function () {
     { id: 'manutencoes', label: 'Relatório de manutenções', route: '#/relatorios/manutencoes' },
     { id: 'combustivel', label: 'Relatório de combustível', route: '#/relatorios/combustivel' },
     { id: 'trocas', label: 'Relatório de trocas de óleo', route: '#/relatorios/trocas-oleo' },
+    { id: 'gastos', label: 'Relatório de gastos externos', route: '#/relatorios/gastos-externos' },
     { id: 'completo', label: 'Relatório completo', route: '#/relatorios/completo' },
   ];
 
@@ -313,6 +314,43 @@ const ReportScreens = (function () {
       });
   }
 
+  function externalSpending(main, params, ctx) {
+    reportPage(main, ctx, 'gastos', 'Relatório de gastos externos',
+      'Compras externas de peças e insumos e registros de retirada do estoque vinculados a gastos. Os valores são apresentados separadamente dos custos de manutenção.',
+      `${periodFields()}
+       <label class="field">Tipo<select name="tipo"><option value="Todos">Todos</option><option value="Peça">Peças</option><option value="Insumo">Insumos</option></select></label>`,
+      (f) => {
+        const rows = ExternalSpending.list(ctx.state, f);
+        const resumo = ExternalSpending.summary(rows);
+        return {
+          html: `<section class="kpi-grid">
+                   ${kpi('Registros', resumo.registros)}
+                   ${kpi('Total de gastos', money(resumo.valorTotal))}
+                   ${kpi('Gastos com peças', money(resumo.porTipo['Peça']))}
+                   ${kpi('Gastos com insumos', money(resumo.porTipo.Insumo))}
+                 </section>
+                 <section class="card">${table(
+                   [{ label: 'Data' }, { label: 'Tipo' }, { label: 'Descrição' }, { label: 'Qtd.', align: 'right' },
+                    { label: 'Valor unit.', align: 'right' }, { label: 'Total', align: 'right' },
+                    { label: 'Fornecedor' }, { label: 'Responsável' }, { label: 'Origem' }],
+                   rows.map(g => [
+                     Utils.formatDate(g.data), esc(g.tipo), esc(g.descricao), Utils.formatQuantity(g.quantidade),
+                     money(g.valorUnitario), money(g.valorTotal), esc(g.fornecedor || (g.retiradaEstoque ? 'Estoque interno' : '—')),
+                     esc(g.responsavel), g.retiradaEstoque ? badge('Retirada do estoque', 'info') : badge('Compra externa', 'muted'),
+                   ]),
+                   'Nenhum gasto externo no período selecionado.'
+                 )}</section>`,
+          csv: {
+            name: 'relatorio-gastos-externos',
+            headers: ['Data', 'Tipo', 'Descrição', 'Quantidade', 'Valor unitário', 'Valor total', 'Fornecedor', 'Responsável', 'Origem', 'Observação'],
+            rows: rows.map(g => [g.data, g.tipo, g.descricao, g.quantidade, g.valorUnitario, g.valorTotal,
+              g.fornecedor || (g.retiradaEstoque ? 'Estoque interno' : ''), g.responsavel,
+              g.retiradaEstoque ? 'Retirada do estoque' : 'Compra externa', g.observacao || '']),
+          },
+        };
+      });
+  }
+
   function full(main, params, ctx) {
     reportPage(main, ctx, 'completo', 'Relatório completo',
       'Visão consolidada da frota, do almoxarifado, da manutenção e do combustível. Use Imprimir para gerar PDF pelo navegador.',
@@ -379,5 +417,5 @@ const ReportScreens = (function () {
       });
   }
 
-  return { general, vehicles, warehouse, withdrawals, maintenances, fuel, oil, full };
+  return { general, vehicles, warehouse, withdrawals, maintenances, fuel, oil, externalSpending, full };
 })();
