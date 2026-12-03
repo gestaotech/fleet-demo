@@ -47,6 +47,7 @@ const Router = (function () {
     { path: '/relatorios/manutencoes', page: 'reportMaintenance' },
     { path: '/relatorios/combustivel', page: 'reportFuel' },
     { path: '/relatorios/trocas-oleo', page: 'reportOil' },
+    { path: '/relatorios/gastos-externos', page: 'reportExternalSpending' },
     { path: '/relatorios/completo', page: 'reportFull' },
   ];
 
