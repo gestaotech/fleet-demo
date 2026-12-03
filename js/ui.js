@@ -291,6 +291,6 @@ const UI = (function () {
   return {
     esc, badge, situacaoBadge, operacionalBadge, manutencaoBadge, kpi, pageHeader,
     table, errorBox, successBox, showErrors, option, monthSelect, readForm, toast, confirmAction,
-    searchInput, searchField, bindSearchFields,
+    searchInput, searchField, bindSearchFields, bindMobilePickers,
   };
 })();
