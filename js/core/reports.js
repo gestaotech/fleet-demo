@@ -306,6 +306,7 @@ const Reports = (function () {
     const withdrawals = withdrawalsReport(state, period).totals;
     const fuel = fuelReport(state, period);
     const oil = oilReport(state, period);
+    const gastosExternos = ExternalSpending.summary(ExternalSpending.list(state, period));
     const entries = state.movimentacoes
       .filter(m => m.tipo === 'Entrada' && Utils.inPeriod(m.data, period.from, period.to));
     const external = Warehouse.externalParts(state, period);
@@ -330,6 +331,7 @@ const Reports = (function () {
       },
       combustivel: fuel.totals,
       trocasOleo: oil.totals,
+      gastosExternos,
       /* Custos de manutenção já incluem as trocas de óleo com custo próprio; o combustível é separado. */
       custos: general.custos,
       totalGeral: Utils.round2(general.custos.total + fuel.totals.valor),
