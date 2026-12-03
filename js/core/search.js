@@ -20,7 +20,7 @@ const Search = (function () {
   }
 
   function part(state, busca) {
-    return resolveIn(state.pecas, Utils.searchKey(busca), p => Utils.searchKey(p.codigo), p => Utils.searchKey(p.descricao));
+    return resolveIn(state.pecas, Utils.searchKey(busca), p => Utils.searchKey(p.codigo), p => Utils.searchKey(`${p.descricao} ${p.palavrasChave || ''}`));
   }
 
   /* Filtros: campo vazio ou "Todos" não filtra; texto sem correspondência não encontra registros. */
