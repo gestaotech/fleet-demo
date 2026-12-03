@@ -151,7 +151,7 @@ const OilScreens = (function () {
           <select name="manutencaoId"><option value="">Sem vínculo</option>${maintenanceOptions(ctx.state, current.manutencaoId)}</select>
         </label>
         ${!editing ? '<p class="hint full" data-part-hint>Digite o código ou a descrição e selecione um óleo cadastrado no almoxarifado. A troca fará a baixa automática do estoque.</p>' : ''}
-        ${!editing ? '<fieldset class="field full" id="oil-extra-parts"><legend>Peças extras (opcional)</legend><p class="hint">Selecione filtros e outros itens usados nesta troca. A quantidade será baixada do almoxarifado.</p><div class="oil-extra-parts-list">' + ctx.state.pecas.filter(part => part.ativa !== false).map(part => '<label class="check-row"><input type="checkbox" data-extra-part="' + esc(part.id) + '"><span>' + esc(part.codigo) + ' — ' + esc(part.descricao) + ' <small>(saldo: ' + Utils.formatQuantity(Warehouse.balance(ctx.state, part.id)) + ')</small></span><input type="number" min="0.001" step="0.001" inputmode="decimal" data-extra-quantity="' + esc(part.id) + '" value="1" disabled></label>').join('') + '</div></fieldset>' : ''}
+        ${!editing ? '<fieldset class="field full" id="oil-extra-parts"><legend>Peças extras (opcional)</legend><p class="hint">Pesquise pelo código ou descrição e selecione as peças usadas nesta troca. A quantidade será baixada do almoxarifado.</p><input type="search" id="oil-extra-search" placeholder="Pesquisar peça por código ou descrição..." autocomplete="off"><div class="oil-extra-parts-list" id="oil-extra-results"><p class="hint">Digite para pesquisar as peças disponíveis.</p></div></fieldset>' : ''}
         <label class="field">Responsável pela troca<input name="responsavel" required value="${esc(current.responsavel)}"></label>
         <label class="field full">Observação<input name="observacao" value="${esc(current.observacao)}" placeholder="Opcional"></label>
         <p class="hint full">Se o óleo vier do almoxarifado, o custo é o da retirada de estoque (não é somado duas vezes) e a quantidade deve ser um número inteiro de litros.</p>
@@ -196,10 +196,36 @@ const OilScreens = (function () {
     };
 
     const syncSearch = UI.bindSearchFields(formEl, ctx.state);
-    formEl.querySelectorAll('[data-extra-part]').forEach(check => check.addEventListener('change', () => {
-      const quantity = formEl.querySelector('[data-extra-quantity="' + check.dataset.extraPart + '"]');
-      if (quantity) quantity.disabled = !check.checked;
-    }));
+    const extraSearch = formEl.querySelector('#oil-extra-search');
+    const extraResults = formEl.querySelector('#oil-extra-results');
+    const extraSelected = new Map();
+    const renderExtraParts = () => {
+      if (!extraSearch || !extraResults) return;
+      const query = Utils.searchKey(extraSearch.value.trim());
+      if (!query) { extraResults.innerHTML = '<p class="hint">Digite para pesquisar as peças disponíveis.</p>'; return; }
+      const matches = ctx.state.pecas.filter(part => part.ativa !== false && Utils.searchKey([part.codigo, part.descricao, ...(part.palavrasChave || [])].join(' ')).includes(query)).slice(0, 30);
+      extraResults.innerHTML = matches.length ? matches.map(part => {
+        const selected = extraSelected.has(part.id);
+        const qty = selected ? extraSelected.get(part.id) : '1';
+        return '<label class="check-row"><input type="checkbox" data-extra-part="' + esc(part.id) + '"' + (selected ? ' checked' : '') + '><span>' + esc(part.codigo) + ' — ' + esc(part.descricao) + ' <small>(saldo: ' + Utils.formatQuantity(Warehouse.balance(ctx.state, part.id)) + ')</small></span><input type="number" min="0.001" step="0.001" inputmode="decimal" data-extra-quantity="' + esc(part.id) + '" value="' + esc(qty) + '"' + (selected ? '' : ' disabled') + '></label>';
+      }).join('') : '<p class="hint">Nenhuma peça encontrada. Tente outro código ou descrição.</p>';
+    };
+    if (extraSearch) extraSearch.addEventListener('input', renderExtraParts);
+    if (extraResults) {
+      extraResults.addEventListener('change', event => {
+        const check = event.target.closest('[data-extra-part]');
+        const quantity = event.target.closest('[data-extra-quantity]');
+        if (check) {
+          if (check.checked) extraSelected.set(check.dataset.extraPart, '1');
+          else extraSelected.delete(check.dataset.extraPart);
+          renderExtraParts();
+        } else if (quantity) extraSelected.set(quantity.dataset.extraQuantity, quantity.value);
+      });
+      extraResults.addEventListener('input', event => {
+        const quantity = event.target.closest('[data-extra-quantity]');
+        if (quantity && extraSelected.has(quantity.dataset.extraQuantity)) extraSelected.set(quantity.dataset.extraQuantity, quantity.value);
+      });
+    }
     veiculo.addEventListener('change', () => { updateKmHint(); updateMaintenanceFilter(); });
     if (peca) peca.addEventListener('change', updatePartHint);
     updateKmHint();
@@ -210,7 +236,7 @@ const OilScreens = (function () {
       event.preventDefault();
       syncSearch();
       const data = readForm(formEl);
-      data.pecasExtras = Array.from(formEl.querySelectorAll('[data-extra-part]:checked')).map(check => ({ pecaId: check.dataset.extraPart, quantidade: formEl.querySelector('[data-extra-quantity="' + check.dataset.extraPart + '"]').value }));
+      data.pecasExtras = Array.from(extraSelected.entries()).map(([pecaId, quantidade]) => ({ pecaId, quantidade }));
       const result = editing ? Oil.update(ctx.state, editing.id, data) : Oil.create(ctx.state, data);
       if (!result.ok) {
         UI.showErrors(main.querySelector('#form-errors'), result.errors);
