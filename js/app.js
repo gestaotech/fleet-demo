@@ -270,6 +270,7 @@ const App = (function () {
 
   function mount(html) {
     document.getElementById('app').innerHTML = html;
+    UI.bindMobilePickers(document.getElementById('app'));
     const toggle = document.getElementById('menu-toggle');
     const sidebar = document.getElementById('sidebar');
     if (toggle) {
