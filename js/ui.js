@@ -263,6 +263,8 @@ const UI = (function () {
     root.addEventListener('pointerdown', event => {
       const control = event.target.closest('select, input[list]');
       if (!control || !root.contains(control)) return;
+      // A busca de veículos por placa deve continuar sendo digitada no próprio campo.
+      if (control.matches('input[data-search="vehicle"]')) return;
       if (window.matchMedia('(max-width: 860px)').matches) {
         event.preventDefault();
         openPicker(control);
