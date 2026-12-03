@@ -202,9 +202,11 @@ const UI = (function () {
     function openPicker(control) {
       if (!window.matchMedia('(max-width: 860px)').matches || control.disabled) return;
       const isSelect = control.tagName === 'SELECT';
+      const listId = control.getAttribute('list');
+      const dataList = listId ? document.getElementById(listId) : null;
       const sourceOptions = isSelect
         ? [...control.options].filter(option => !option.disabled)
-        : [...document.querySelectorAll('#' + CSS.escape(control.getAttribute('list') || ''))].flatMap(list => [...list.querySelectorAll('option')]);
+        : dataList ? [...dataList.querySelectorAll('option')] : [];
       if (!sourceOptions.length) return;
       closePicker();
       activeControl = control;
@@ -226,8 +228,8 @@ const UI = (function () {
       const list = overlay.querySelector('.mobile-picker-options');
 
       function renderOptions(term = '') {
-        const normalized = Utils.normalizeText(term);
-        const matches = sourceOptions.filter(option => Utils.normalizeText(option.label || option.textContent).includes(normalized));
+        const normalized = Utils.searchKey(term);
+        const matches = sourceOptions.filter(option => Utils.searchKey(option.label || option.textContent).includes(normalized));
         list.innerHTML = matches.length ? matches.map((option, index) => {
           const value = option.value;
           const text = option.label || option.textContent;
