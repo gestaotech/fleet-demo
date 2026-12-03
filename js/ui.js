@@ -235,8 +235,13 @@ const UI = (function () {
         });
         list.innerHTML = matches.length ? matches.map((option, index) => {
           const value = option.value;
-          const text = option.label || option.textContent;
-          const selected = isSelect ? control.value === value : control.value === value;
+          const detail = option.label || option.textContent;
+          // Em datalists de veículos, value contém a placa e o texto contém a marca.
+          // Exibe a placa primeiro para que a identificação principal nunca fique oculta.
+          const text = !isSelect && control.dataset.search === 'vehicle'
+            ? `${value}${detail ? ` — ${detail}` : ''}`
+            : detail || value;
+          const selected = control.value === value;
           return `<button type="button" class="mobile-picker-option${selected ? ' is-selected' : ''}" role="option" aria-selected="${selected}" data-option-index="${index}">${esc(text)}</button>`;
         }).join('') : '<p class="mobile-picker-empty">Nenhuma opção encontrada.</p>';
         [...list.querySelectorAll('[data-option-index]')].forEach((button, index) => {
