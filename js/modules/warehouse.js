@@ -265,7 +265,7 @@ const WarehouseScreens = (function () {
       main.innerHTML = `${pageHeader('Peça não encontrada')}<p><a class="link" href="#/almoxarifado/estoque">Voltar ao estoque</a></p>`;
       return;
     }
-    const current = editing || { codigo: '', descricao: '', valorUnitario: '', estoqueMinimo: 0, dataEntrada: Utils.todayIso() };
+    const current = editing || { codigo: '', descricao: '', palavrasChave: '', valorUnitario: '', estoqueMinimo: 0, dataEntrada: Utils.todayIso() };
     const podeAjustar = Boolean(editing && ctx.user && ctx.user.permissoes.includes('admin'));
     const saldoAtual = editing ? Warehouse.balance(ctx.state, editing.id) : 0;
     const ajusteHtml = podeAjustar ? `
@@ -284,6 +284,7 @@ const WarehouseScreens = (function () {
         <div class="form-errors full" id="form-errors"></div>
         <label class="field">Código da peça<input name="codigo" required value="${esc(current.codigo)}"></label>
         <label class="field">Descrição<input name="descricao" required value="${esc(current.descricao)}"></label>
+        <label class="field full">Palavras-chave para pesquisa<input name="palavrasChave" value="${esc(current.palavrasChave || '')}" placeholder="Ex.: filtro, óleo, motor, caminhão"><span class="hint">Separe por vírgulas. Use termos alternativos para localizar esta peça nas pesquisas.</span></label>
         <label class="field">Valor unitário (R$)<input name="valorUnitario" inputmode="decimal" required value="${esc(moneyInput(current.valorUnitario))}" placeholder="0,00"></label>
         <label class="field">Estoque mínimo (alerta)<input name="estoqueMinimo" type="number" min="0" step="1" inputmode="numeric" required value="${esc(current.estoqueMinimo)}"></label>
         <label class="field">Data de entrada no cadastro<input name="dataEntrada" type="date" required value="${esc(current.dataEntrada)}"></label>
