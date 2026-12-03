@@ -468,7 +468,7 @@ const Warehouse = (function () {
     if (gastoVinculado) {
       return { ok: false, errors: ['Esta retirada está vinculada a um gasto externo e não pode ser excluída.'] };
     }
-    const trocaVinculada = (state.trocasOleo || []).some(t => t.movimentacaoId === movementId);
+    const trocaVinculada = (state.trocasOleo || []).some(t => t.movimentacaoId === movementId || (Array.isArray(t.extraMovimentacaoIds) && t.extraMovimentacaoIds.includes(movementId)));
     if (trocaVinculada) {
       return { ok: false, errors: ['Esta retirada está vinculada a uma troca de óleo e não pode ser excluída.'] };
     }
