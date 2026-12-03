@@ -229,7 +229,10 @@ const UI = (function () {
 
       function renderOptions(term = '') {
         const normalized = Utils.searchKey(term);
-        const matches = sourceOptions.filter(option => Utils.searchKey(option.label || option.textContent).includes(normalized));
+        const matches = sourceOptions.filter(option => {
+          const searchable = [option.value, option.label, option.textContent].filter(Boolean).join(' ');
+          return Utils.searchKey(searchable).includes(normalized);
+        });
         list.innerHTML = matches.length ? matches.map((option, index) => {
           const value = option.value;
           const text = option.label || option.textContent;
@@ -263,8 +266,6 @@ const UI = (function () {
     root.addEventListener('pointerdown', event => {
       const control = event.target.closest('select, input[list]');
       if (!control || !root.contains(control)) return;
-      // A busca de veículos por placa deve continuar sendo digitada no próprio campo.
-      if (control.matches('input[data-search="vehicle"]')) return;
       if (window.matchMedia('(max-width: 860px)').matches) {
         event.preventDefault();
         openPicker(control);
