@@ -187,6 +187,7 @@ const Oil = (function () {
       const qty = Utils.parseQuantidade(item && item.quantidade);
       if (!part) errors.push('Selecione uma peça extra válida na linha ' + (index + 1) + '.');
       if (!Number.isFinite(qty) || qty <= 0) errors.push('Informe uma quantidade válida para a peça extra na linha ' + (index + 1) + '.');
+      if (part && part.id === pecaId) errors.push('A peça selecionada como óleo principal não pode ser repetida nas peças extras.');
       if (part && extraIds.has(part.id)) errors.push('A peça extra ' + part.descricao + ' foi selecionada mais de uma vez.');
       if (part) {
         extraIds.add(part.id);
