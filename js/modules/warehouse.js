@@ -24,12 +24,12 @@ const WarehouseScreens = (function () {
   }
 
   /* Opções de manutenção aberta; data-veiculo permite filtrar quando o veículo muda. */
-  function openMaintenanceOptions(state) {
+  function openMaintenanceOptions(state, selectedId = '') {
     return state.manutencoes
       .filter(m => Maintenance.isOpen(m))
       .map(m => {
         const vehicle = Vehicles.find(state, m.veiculoId);
-        return `<option value="${esc(m.id)}" data-veiculo="${esc(m.veiculoId)}">${esc(m.id)} – ${esc(vehicle ? vehicle.placa : m.veiculoId)} (${esc(m.status)})</option>`;
+        return `<option value="${esc(m.id)}" data-veiculo="${esc(m.veiculoId)}" ${m.id === selectedId ? 'selected' : ''}>${esc(m.id)} – ${esc(vehicle ? vehicle.placa : m.veiculoId)} (${esc(m.status)})</option>`;
       })
       .join('');
   }
@@ -115,13 +115,13 @@ const WarehouseScreens = (function () {
 
   function externalFormHtml(state, opts = {}) {
     const editing = opts.record || null;
-    const fixed = opts.maintenance || (editing ? { veiculoId: editing.veiculoId, id: editing.manutencaoId || '' } : null);
+    const fixed = opts.maintenance || null;
     const vehicleField = fixed
       ? `<input type="hidden" name="veiculoId" value="${esc(fixed.veiculoId)}">
          <input type="hidden" name="manutencaoId" value="${esc(fixed.id)}">
          <div class="field"><span>Veículo</span><strong>${esc((Vehicles.find(state, fixed.veiculoId) || {}).placa || fixed.veiculoId)}</strong></div>`
-      : `<label class="field">Veículo (placa)${UI.searchField('vehicle', state, { id: 'external-veiculo', name: 'veiculoId', required: true, apenasAtivos: true })}</label>
-         <label class="field">Manutenção vinculada (opcional)<select name="manutencaoId"><option value="">Sem manutenção vinculada</option>${openMaintenanceOptions(state)}</select></label>`;
+      : `<label class="field">Veículo (pesquise e selecione pela placa)${UI.searchField('vehicle', state, { id: 'external-veiculo', name: 'veiculoId', required: true, apenasAtivos: true, selectedId: editing?.veiculoId || '' })}</label>
+         <label class="field">Manutenção vinculada (opcional)<select name="manutencaoId"><option value="">Sem manutenção vinculada</option>${openMaintenanceOptions(state, editing?.manutencaoId || '')}</select></label>`;
     return `
       <form class="card form-grid" data-form="external" novalidate>
         <div class="form-errors full"></div>
