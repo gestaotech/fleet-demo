@@ -261,7 +261,6 @@ const OilScreens = (function () {
     return `
       <form class="card form-grid" id="oil-external-form" novalidate>
         <div class="form-errors full" id="oil-external-errors"></div>
-        <label class="field">Veículo (placa)${UI.searchField('vehicle', state, { id: 'oil-external-veiculo', name: 'veiculoId', required: true, apenasAtivos: true, selectedId: current.veiculoId })}</label>
         <div class="full"><h3>1. Dados da compra do óleo</h3><p class="hint">Registre o gasto realizado fora do almoxarifado.</p></div>
         <label class="field">Data da compra<input name="dataCompra" type="date" required value="${esc(current.dataCompra || current.data)}"></label>
         <label class="field">Fornecedor<input name="fornecedor" required value="${esc(current.fornecedor || '')}" placeholder="Nome do fornecedor"></label>
