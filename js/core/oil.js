@@ -142,10 +142,20 @@ const Oil = (function () {
     const pecaSelecionada = pecaId ? Warehouse.findPart(state, pecaId) : null;
     const especificacao = pecaSelecionada ? pecaSelecionada.descricao : Utils.normalizeText(data.especificacao);
     const quantidade = Utils.parseDecimal(data.quantidade);
-    const valorUnitario = Utils.parseMoney(data.valorUnitario);
+    const valorUnitarioInformado = Utils.parseMoney(data.valorUnitario);
+    const dataCompra = data.dataCompra || data.data;
+    const valorTotalCompraInformado = Utils.parseMoney(data.valorTotalCompra);
+    const valorTotalCompra = Number.isFinite(valorTotalCompraInformado)
+      ? valorTotalCompraInformado
+      : (Number.isFinite(quantidade) && Number.isFinite(valorUnitarioInformado) ? Utils.round2(quantidade * valorUnitarioInformado) : NaN);
+    const valorUnitario = data.origemExterna === true || data.origem === 'Externo'
+      ? (Number.isFinite(quantidade) && quantidade > 0 && Number.isFinite(valorTotalCompra) ? Utils.round2(valorTotalCompra / quantidade) : valorUnitarioInformado)
+      : valorUnitarioInformado;
     const responsavel = Utils.normalizeText(data.responsavel);
     const origemExterna = data.origemExterna === true || data.origem === 'Externo';
     const fornecedor = Utils.normalizeText(data.fornecedor);
+    const formaPagamento = Utils.normalizeText(data.formaPagamento);
+    const documentoCompra = Utils.normalizeText(data.documentoCompra);
     const motivo = Utils.normalizeText(data.motivo);
     const intervaloKm = data.intervaloKm === '' || data.intervaloKm === undefined || data.intervaloKm === null
       ? null : Utils.parseInteger(data.intervaloKm);
@@ -170,7 +180,10 @@ const Oil = (function () {
     if (intervaloMeses !== null && (!Number.isInteger(intervaloMeses) || intervaloMeses <= 0)) errors.push('O intervalo em meses deve ser um número inteiro maior que zero.');
 
     if (!existing && !pecaId && !origemExterna) errors.push('Digite e selecione um óleo cadastrado no almoxarifado.');
-    if (origemExterna && (!Number.isFinite(valorUnitario) || valorUnitario < 0)) errors.push('Informe o valor por litro do óleo externo (zero ou maior).');
+    if (origemExterna && !Utils.isValidDate(dataCompra)) errors.push('Informe a data da compra do óleo.');
+    if (origemExterna && (!Number.isFinite(valorTotalCompra) || valorTotalCompra <= 0)) errors.push('Informe o valor total pago pelo óleo (maior que zero).');
+    if (origemExterna && (!Number.isFinite(valorUnitario) || valorUnitario <= 0)) errors.push('Não foi possível calcular o valor por litro do óleo externo.');
+
     if (pecaId) {
       const peca = state.pecas.find(p => p.id === pecaId);
       if (!peca) errors.push('Óleo selecionado não encontrado no almoxarifado.');
@@ -215,6 +228,10 @@ const Oil = (function () {
         especificacao,
         quantidade,
         valorUnitario: Number.isFinite(valorUnitario) ? valorUnitario : 0,
+        dataCompra: origemExterna ? dataCompra : null,
+        valorTotalCompra: origemExterna && Number.isFinite(valorTotalCompra) ? Utils.round2(valorTotalCompra) : null,
+        formaPagamento: origemExterna ? formaPagamento : '',
+        documentoCompra: origemExterna ? documentoCompra : '',
         responsavel,
         observacao: Utils.normalizeText(data.observacao),
         intervaloKm,
