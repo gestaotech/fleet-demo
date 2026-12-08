@@ -181,6 +181,7 @@ const Oil = (function () {
 
     if (!existing && !pecaId && !origemExterna) errors.push('Digite e selecione um óleo cadastrado no almoxarifado.');
     if (origemExterna && !Utils.isValidDate(dataCompra)) errors.push('Informe a data da compra do óleo.');
+    if (origemExterna && !fornecedor) errors.push('Informe o fornecedor onde o óleo foi comprado.');
     if (origemExterna && (!Number.isFinite(valorTotalCompra) || valorTotalCompra <= 0)) errors.push('Informe o valor total pago pelo óleo (maior que zero).');
     if (origemExterna && (!Number.isFinite(valorUnitario) || valorUnitario <= 0)) errors.push('Não foi possível calcular o valor por litro do óleo externo.');
 
