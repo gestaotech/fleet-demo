@@ -368,7 +368,7 @@ const OilScreens = (function () {
       return;
     }
     main.innerHTML = `
-      ${pageHeader('Óleo externo', 'Registre trocas realizadas com óleo comprado fora da empresa. O lançamento não movimenta o estoque interno.')}
+      ${pageHeader('Óleo externo', 'Registre o óleo comprado fora da empresa. O óleo não movimenta o estoque; somente peças escolhidas na seção do almoxarifado geram retirada.')}
       <section class="card">
         <h2>${editing ? 'Editar óleo externo' : 'Registrar óleo externo'}</h2>
         <div id="oil-external-form-slot"></div>
