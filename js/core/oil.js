@@ -149,7 +149,7 @@ const Oil = (function () {
       ? valorTotalCompraInformado
       : (Number.isFinite(quantidade) && Number.isFinite(valorUnitarioInformado) ? Utils.round2(quantidade * valorUnitarioInformado) : NaN);
     const valorUnitario = data.origemExterna === true || data.origem === 'Externo'
-      ? (Number.isFinite(quantidade) && quantidade > 0 && Number.isFinite(valorTotalCompra) ? Utils.round2(valorTotalCompra / quantidade) : valorUnitarioInformado)
+      ? (Number.isFinite(quantidade) && quantidade > 0 && Number.isFinite(valorTotalCompra) ? valorTotalCompra / quantidade : valorUnitarioInformado)
       : valorUnitarioInformado;
     const responsavel = Utils.normalizeText(data.responsavel);
     const origemExterna = data.origemExterna === true || data.origem === 'Externo';
