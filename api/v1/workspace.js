@@ -215,6 +215,29 @@ async function responderGravacao(req, res, sessao) {
     }
   }
 
+  const idsTrocasOleoNovas = new Set((novo.trocasOleo || []).map((troca) => troca.id));
+  const trocasOleoExcluidas = (atual.state.trocasOleo || []).filter((troca) => !idsTrocasOleoNovas.has(troca.id));
+  if (trocasOleoExcluidas.length) {
+    const registrosNaoExternos = trocasOleoExcluidas.filter((troca) => troca.origem !== "Externo");
+    if (registrosNaoExternos.length) {
+      throw new ApiError(403, "EXCLUSAO_RESTRITA", "Trocas de óleo vinculadas ao estoque ou registros internos não podem ser excluídos por esta operação.");
+    }
+    if (!sessao.permissoes.includes("admin")) {
+      await registrarAuditoria({
+        acao: "OLEO_EXTERNO_EXCLUSAO_NEGADA",
+        entidade: "trocasOleo",
+        entidadeId: sessao.empresa.id,
+        resultado: "DENIED",
+        usuarioId: sessao.usuario.id,
+        empresaId: sessao.empresa.id,
+        metadados: { ids: trocasOleoExcluidas.map((troca) => troca.id) },
+        ipHash: hashIp(req),
+        userAgent: userAgent(req),
+      });
+      throw new ApiError(403, "EXCLUSAO_RESTRITA", "Somente administradores podem excluir registros de óleo externo.");
+    }
+  }
+
   const idsPecasExternasNovas = new Set((novo.pecasExternas || []).map((peca) => peca.id));
   const pecasExternasExcluidas = (atual.state.pecasExternas || []).filter((peca) => !idsPecasExternasNovas.has(peca.id));
   if (pecasExternasExcluidas.length && !sessao.permissoes.includes("admin")) {
