@@ -9,6 +9,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { execFileSync } = require("node:child_process");
 
 const RAIZ = path.join(__dirname, "..");
 
@@ -62,6 +63,31 @@ const htmlPrincipal = fs.readFileSync(path.join(RAIZ, "index.html"), "utf8");
 if (/src=["\']js\/data\.js["\']/.test(htmlPrincipal)) {
   console.error("index.html não pode carregar dados fictícios de desenvolvimento.");
   process.exit(1);
+}
+
+// Valida a sintaxe de todos os scripts-fonte antes de publicar.
+function verificarJavaScript(diretorio) {
+  for (const item of fs.readdirSync(diretorio, { withFileTypes: true })) {
+    const arquivo = path.join(diretorio, item.name);
+    if (item.isDirectory()) verificarJavaScript(arquivo);
+    else if (item.isFile() && arquivo.endsWith(".js")) {
+      try {
+        execFileSync(process.execPath, ["--check"], {
+          input: fs.readFileSync(arquivo, "utf8"),
+          encoding: "utf8",
+          stdio: ["pipe", "pipe", "pipe"],
+        });
+      } catch (erro) {
+        console.error(`Erro de sintaxe em ${path.relative(RAIZ, arquivo)}:`);
+        console.error(erro.stderr || erro.message);
+        process.exit(1);
+      }
+    }
+  }
+}
+for (const diretorio of ["js", "api", "lib", "scripts"]) {
+  const absoluto = path.join(RAIZ, diretorio);
+  if (fs.existsSync(absoluto)) verificarJavaScript(absoluto);
 }
 
 console.log("Estrutura estática, API e migrações verificadas.");
