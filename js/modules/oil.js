@@ -253,26 +253,33 @@ const OilScreens = (function () {
 
   function externalFormHtml(state, record = null) {
     const current = record || {
-      veiculoId: '', data: Utils.todayIso(), quilometragem: '', especificacao: '', quantidade: '',
-      valorUnitario: '', intervaloKm: '', intervaloMeses: '', manutencaoId: '',
+      veiculoId: '', data: Utils.todayIso(), dataCompra: Utils.todayIso(), quilometragem: '', especificacao: '', quantidade: '',
+      valorUnitario: '', valorTotalCompra: '', formaPagamento: '', documentoCompra: '',
+      intervaloKm: '', intervaloMeses: '', manutencaoId: '',
       fornecedor: '', responsavel: '', observacao: '',
     };
     return `
       <form class="card form-grid" id="oil-external-form" novalidate>
         <div class="form-errors full" id="oil-external-errors"></div>
         <label class="field">Veículo (placa)${UI.searchField('vehicle', state, { id: 'oil-external-veiculo', name: 'veiculoId', required: true, apenasAtivos: true, selectedId: current.veiculoId })}</label>
+        <div class="full"><h3>1. Dados da compra do óleo</h3><p class="hint">Registre o gasto realizado fora do almoxarifado.</p></div>
+        <label class="field">Data da compra<input name="dataCompra" type="date" required value="${esc(current.dataCompra || current.data)}"></label>
+        <label class="field">Fornecedor<input name="fornecedor" required value="${esc(current.fornecedor || '')}" placeholder="Nome do fornecedor"></label>
+        <label class="field">Valor total pago (R$)<input name="valorTotalCompra" inputmode="decimal" required value="${esc(current.valorTotalCompra ?? (Number(current.quantidade) * Number(current.valorUnitario) || ''))}" placeholder="0,00"></label>
+        <label class="field">Forma de pagamento<select name="formaPagamento"><option value="">Selecione (opcional)</option>${['Dinheiro','Pix','Cartão de débito','Cartão de crédito','Boleto','Transferência','Outro'].map(v => `<option value="${esc(v)}"${current.formaPagamento === v ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+        <label class="field">Nota fiscal / comprovante (nº)<input name="documentoCompra" value="${esc(current.documentoCompra || '')}" placeholder="Número ou referência (opcional)"></label>
+        <div class="full"><h3>2. Dados da troca no veículo</h3></div>
+        <label class="field">Veículo (placa)${UI.searchField('vehicle', state, { id: 'oil-external-veiculo', name: 'veiculoId', required: true, apenasAtivos: true, selectedId: current.veiculoId })}</label>
         <label class="field">Data da troca<input name="data" type="date" required value="${esc(current.data)}"></label>
         <label class="field">Quilometragem da troca (km)<input name="quilometragem" type="number" min="0" step="1" inputmode="numeric" required value="${esc(current.quilometragem)}"></label>
         <label class="field">Especificação do óleo<input name="especificacao" required value="${esc(current.especificacao)}" placeholder="Ex.: 15W40 mineral"></label>
-        <label class="field">Quantidade (litros)<input name="quantidade" inputmode="decimal" required value="${esc(current.quantidade)}" placeholder="Ex.: 28"></label>
-        <label class="field">Valor unitário (R$/litro)<input name="valorUnitario" inputmode="decimal" required value="${esc(current.valorUnitario)}" placeholder="0,00"></label>
-        <label class="field">Fornecedor (opcional)<input name="fornecedor" value="${esc(current.fornecedor || '')}" placeholder="Nome do fornecedor"></label>
+        <label class="field">Quantidade aplicada (litros)<input name="quantidade" inputmode="decimal" required value="${esc(current.quantidade)}" placeholder="Ex.: 28"></label>
         <label class="field">Intervalo em quilômetros<input name="intervaloKm" type="number" min="0" step="1" inputmode="numeric" value="${esc(current.intervaloKm ?? '')}" placeholder="Ex.: 10000"></label>
         <label class="field">Intervalo em meses<input name="intervaloMeses" type="number" min="0" step="1" inputmode="numeric" value="${esc(current.intervaloMeses ?? '')}" placeholder="Ex.: 6"></label>
         <label class="field">Manutenção vinculada (opcional)<select name="manutencaoId"><option value="">Sem vínculo</option>${maintenanceOptions(state, current.manutencaoId || '')}</select></label>
         <label class="field">Responsável pela troca<input name="responsavel" required value="${esc(current.responsavel)}"></label>
         <label class="field full">Observação / motivo<input name="observacao" value="${esc(current.observacao || current.motivo || '')}" placeholder="Opcional"></label>
-        <p class="hint full">Registro de óleo comprado fora da empresa. O valor entra nos custos do veículo e não altera o estoque do almoxarifado.</p>
+        <p class="hint full">O total pago será vinculado ao custo deste veículo e à troca registrada. Nenhuma peça será cadastrada nem haverá movimentação no almoxarifado.</p>
         <div class="form-actions full">
           <a class="btn btn-ghost" href="#/manutencao/oleo-externo">Cancelar</a>
           <button class="btn btn-primary" type="submit">${record ? 'Salvar alterações' : 'Registrar óleo externo'}</button>
@@ -329,12 +336,14 @@ const OilScreens = (function () {
     const renderList = () => {
       const podeExcluir = Boolean(ctx.user && ctx.user.permissoes.includes('admin'));
       const rows = Oil.externalList(ctx.state).map(item => [
+        Utils.formatDate(item.dataCompra || item.data),
         Utils.formatDate(item.data),
         esc(item.veiculoPlaca),
         Utils.formatKm(item.quilometragem),
         esc(item.especificacao),
         Utils.formatQuantity(item.quantidade),
-        money(item.valorUnitario),
+        money(item.valorTotalCompra ?? item.custoTotal),
+        esc(item.formaPagamento || '—'),
         money(item.custoTotal),
         esc(item.fornecedor || '—'),
         item.manutencaoId ? esc(item.manutencaoId) : '—',
@@ -344,8 +353,8 @@ const OilScreens = (function () {
           ${podeExcluir ? `<button type="button" class="btn btn-danger btn-small" data-delete-oil-external="${esc(item.id)}">Excluir</button>` : ''}</div>`,
       ]);
       main.querySelector('#oil-external-list').innerHTML = table(
-        [{ label: 'Data' }, { label: 'Veículo' }, { label: 'Km', align: 'right' }, { label: 'Óleo' },
-          { label: 'Litros', align: 'right' }, { label: 'Valor/litro', align: 'right' }, { label: 'Total', align: 'right' },
+        [{ label: 'Compra' }, { label: 'Troca' }, { label: 'Veículo' }, { label: 'Km', align: 'right' }, { label: 'Óleo' },
+          { label: 'Litros', align: 'right' }, { label: 'Valor pago', align: 'right' }, { label: 'Pagamento' }, { label: 'Total', align: 'right' },
           { label: 'Fornecedor' }, { label: 'Manutenção' }, { label: 'Responsável' }, { label: 'Observação' }, { label: '' }],
         rows, 'Nenhum registro de óleo externo.',
       );
