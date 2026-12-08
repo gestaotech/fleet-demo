@@ -41,7 +41,12 @@ const Costs = (function () {
       Utils.inPeriod(t.data, from, to));
 
     const pecasAlmoxarifado = Utils.sum(retiradas, m => m.quantidade * m.valorUnitario);
-    const pecasExternas = Utils.sum(externas, e => e.quantidade * e.valorUnitario);
+    const pecasExternasRegistradas = Utils.sum(externas, e => e.quantidade * e.valorUnitario);
+    const pecasExternasDaTroca = Utils.sum(trocasOleo, troca => Utils.sum(
+      (troca.pecasExtras || []).filter(item => item && item.descricao),
+      item => Number(item.quantidade) * Number(item.valorUnitario),
+    ));
+    const pecasExternas = Utils.round2(pecasExternasRegistradas + pecasExternasDaTroca);
     const outrasDespesas = Utils.sum(despesas, d => d.valor);
     const trocasOleoProprias = Utils.sum(trocasOleo, t => Oil.ownCost(t));
 
@@ -52,6 +57,8 @@ const Costs = (function () {
       trocasOleo,
       pecasAlmoxarifado,
       pecasExternas,
+      pecasExternasRegistradas,
+      pecasExternasDaTroca: Utils.round2(pecasExternasDaTroca),
       pecas: Utils.round2(pecasAlmoxarifado + pecasExternas),
       outrasDespesas,
       trocasOleoProprias: Utils.round2(trocasOleoProprias),
