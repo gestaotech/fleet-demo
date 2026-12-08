@@ -342,9 +342,9 @@ const OilScreens = (function () {
         Utils.formatKm(item.quilometragem),
         esc(item.especificacao),
         Utils.formatQuantity(item.quantidade),
+        money(item.valorUnitario),
         money(item.valorTotalCompra ?? item.custoTotal),
         esc(item.formaPagamento || '—'),
-        money(item.custoTotal),
         esc(item.fornecedor || '—'),
         item.manutencaoId ? esc(item.manutencaoId) : '—',
         esc(item.responsavel),
@@ -354,7 +354,7 @@ const OilScreens = (function () {
       ]);
       main.querySelector('#oil-external-list').innerHTML = table(
         [{ label: 'Compra' }, { label: 'Troca' }, { label: 'Veículo' }, { label: 'Km', align: 'right' }, { label: 'Óleo' },
-          { label: 'Litros', align: 'right' }, { label: 'Valor pago', align: 'right' }, { label: 'Pagamento' }, { label: 'Total', align: 'right' },
+          { label: 'Litros', align: 'right' }, { label: 'Valor/litro', align: 'right' }, { label: 'Total pago', align: 'right' }, { label: 'Pagamento' },
           { label: 'Fornecedor' }, { label: 'Manutenção' }, { label: 'Responsável' }, { label: 'Observação' }, { label: '' }],
         rows, 'Nenhum registro de óleo externo.',
       );
