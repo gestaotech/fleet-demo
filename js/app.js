@@ -111,55 +111,121 @@ const App = (function () {
     };
   }
 
-  /*
-   * Grava o estado no servidor, uma gravação por vez. Resolve true somente quando o
-   * servidor confirmou. Quem chama deve mostrar sucesso apenas quando o retorno for true.
-   */
+  let baseState = null;
+
+  function cloneState(value) {
+    return value == null ? value : JSON.parse(JSON.stringify(value));
+  }
+
+  function stableValue(value) {
+    if (Array.isArray(value)) return value.map(stableValue);
+    if (value && typeof value === 'object') {
+      return Object.keys(value).sort().reduce((out, key) => { out[key] = stableValue(value[key]); return out; }, {});
+    }
+    return value;
+  }
+
+  function sameValue(a, b) {
+    return JSON.stringify(stableValue(a)) === JSON.stringify(stableValue(b));
+  }
+
+  // Mescla registros por ID. Alterações independentes são preservadas; conflitos no
+  // mesmo registro são recusados para impedir perda silenciosa de dados.
+  function mergeConcurrentState(base, local, remote) {
+    const merged = { ...remote };
+    const conflicts = [];
+    const collections = new Set([...Object.keys(base || {}), ...Object.keys(local || {}), ...Object.keys(remote || {})]);
+    for (const key of collections) {
+      const b = base?.[key], l = local?.[key], r = remote?.[key];
+      if (Array.isArray(b) || Array.isArray(l) || Array.isArray(r)) {
+        const ba = Array.isArray(b) ? b : [], la = Array.isArray(l) ? l : [], ra = Array.isArray(r) ? r : [];
+        const byId = list => new Map(list.filter(item => item && item.id != null).map(item => [String(item.id), item]));
+        const bm = byId(ba), lm = byId(la), rm = byId(ra);
+        const order = [...ra.map(x => String(x.id)), ...la.map(x => String(x.id)).filter(id => !rm.has(id))];
+        const result = [];
+        for (const id of [...new Set(order)]) {
+          const bv = bm.get(id), lv = lm.get(id), rv = rm.get(id);
+          const lc = !sameValue(bv, lv), rc = !sameValue(bv, rv);
+          if (lc && rc && !sameValue(lv, rv)) { conflicts.push(key + ':' + id); continue; }
+          const chosen = lc ? lv : rv;
+          if (chosen !== undefined) result.push(cloneState(chosen));
+        }
+        // Mantém elementos sem ID sem tentar combiná-los automaticamente.
+        const noId = la.filter(x => !x || x.id == null);
+        if (noId.length && !sameValue(ba.filter(x => !x || x.id == null), noId)) {
+          if (!sameValue(ba.filter(x => !x || x.id == null), ra.filter(x => !x || x.id == null))) result.push(...cloneState(noId));
+        } else result.push(...cloneState(ra.filter(x => !x || x.id == null)));
+        merged[key] = result;
+      } else if (key === 'configuracoes' && b && l && r && typeof b === 'object' && typeof l === 'object' && typeof r === 'object') {
+        const obj = { ...r };
+        for (const field of new Set([...Object.keys(b), ...Object.keys(l)])) {
+          const lc = !sameValue(b[field], l[field]), rc = !sameValue(b[field], r[field]);
+          if (lc && rc && !sameValue(l[field], r[field])) conflicts.push(key + ':' + field);
+          else if (lc) obj[field] = cloneState(l[field]);
+        }
+        merged[key] = obj;
+      } else if (!sameValue(b, l)) {
+        if (!sameValue(b, r) && !sameValue(l, r)) conflicts.push(key);
+        else merged[key] = cloneState(l);
+      }
+    }
+    return { state: merged, conflicts };
+  }
+
+  /* Salva com mesclagem otimista quando outro usuário grava primeiro. */
   function persist() {
     const job = saveChain.then(async () => {
-      if (conflictBlocked) {
-        UI.toast('Os dados foram alterados por outro usuário. Recarregue a página antes de continuar.', 'error');
-        return false;
-      }
+      if (conflictBlocked) return false;
+      const localSnapshot = cloneState(state);
       let result;
-      try {
-        result = await Storage.save(state, revision);
-      } catch (erro) {
-        const mensagem = erro && erro.message ? erro.message : 'Falha inesperada ao comunicar com o servidor.';
+      try { result = await Storage.save(localSnapshot, revision); }
+      catch (erro) {
+        const mensagem = erro?.message || 'Falha inesperada ao comunicar com o servidor.';
         syncBanner = `Não foi possível salvar: ${mensagem}. A alteração não foi gravada.`;
-        refreshBanner();
-        UI.toast(syncBanner, 'error');
-        return false;
+        refreshBanner(); UI.toast(syncBanner, 'error'); return false;
       }
       if (result.ok) {
-        revision = result.revision;
-        syncBanner = '';
-        refreshBanner();
-        return true;
+        revision = result.revision; baseState = cloneState(localSnapshot);
+        syncBanner = ''; refreshBanner(); return true;
       }
       if (result.status === 401) {
-        session = null;
-        state = null;
-        UI.toast('Sua sessão expirou. Entre novamente; a alteração não foi salva.', 'error');
-        route();
-        return false;
+        session = null; state = null; baseState = null;
+        UI.toast('Sua sessão expirou. Entre novamente; a alteração não foi salva.', 'error'); route(); return false;
       }
       if (result.status === 409) {
-        conflictBlocked = true;
-        syncBanner = 'Os dados foram alterados por outro usuário. As gravações estão bloqueadas: recarregue a página para ver a versão atual.';
-        // Preserva as alterações locais para que o usuário não as perca sem aviso.
-        try {
-          window.sessionStorage.setItem(CHAVE_RECUPERACAO, JSON.stringify({ revision, state, timestamp: new Date().toISOString() }));
-          recoveryKey = CHAVE_RECUPERACAO;
-        } catch (erro) {
-          recoveryKey = null;
+        // Atualiza a base e reaplica somente as mudanças locais que não colidem.
+        for (let tentativa = 0; tentativa < 3; tentativa++) {
+          const remoto = await Storage.load();
+          if (!remoto.ok) break;
+          const mesclado = mergeConcurrentState(baseState || {}, localSnapshot, remoto.state || {});
+          if (mesclado.conflicts.length) {
+            conflictBlocked = true;
+            syncBanner = 'Outro usuário alterou o mesmo registro. Suas alterações locais foram preservadas; baixe-as antes de recarregar.';
+            try {
+              window.sessionStorage.setItem(CHAVE_RECUPERACAO, JSON.stringify({ revision, state: localSnapshot, timestamp: new Date().toISOString(), conflicts: mesclado.conflicts }));
+              recoveryKey = CHAVE_RECUPERACAO;
+            } catch (erro) { recoveryKey = null; }
+            refreshBanner(); UI.toast('Conflito no mesmo registro. Nenhuma alteração foi sobrescrita.', 'error'); return false;
+          }
+          const salvo = await Storage.save(mesclado.state, remoto.revision);
+          if (salvo.ok) {
+            revision = salvo.revision; baseState = cloneState(mesclado.state);
+            state = cloneState(mesclado.state);
+            syncBanner = ''; refreshBanner();
+            UI.toast('Alteração salva e conciliada com os demais usuários.');
+            return true;
+          }
+          if (salvo.status !== 409) { result = salvo; break; }
+        }
+        if (result.status === 409) {
+          conflictBlocked = true;
+          syncBanner = 'Não foi possível conciliar as alterações após novas gravações simultâneas. Baixe suas alterações e recarregue.';
+          try { window.sessionStorage.setItem(CHAVE_RECUPERACAO, JSON.stringify({ revision, state: localSnapshot, timestamp: new Date().toISOString() })); recoveryKey = CHAVE_RECUPERACAO; } catch (erro) { recoveryKey = null; }
         }
       } else {
         syncBanner = `Não foi possível salvar: ${result.error.message} A alteração não foi gravada.`;
       }
-      refreshBanner();
-      UI.toast(result.status === 409 ? 'Dados desatualizados. Recarregue a página.' : `Não foi possível salvar: ${result.error.message}`, 'error');
-      return false;
+      refreshBanner(); UI.toast(syncBanner || `Não foi possível salvar: ${result.error?.message || 'erro desconhecido'}`, 'error'); return false;
     });
     saveChain = job.catch(() => false);
     return job;
@@ -488,7 +554,7 @@ const App = (function () {
       state = null;
       return;
     }
-    state = resultado.state || {};
+    state = resultado.state || {};\n    baseState = cloneState(state);
     // Compatibilidade com estados antigos: coleções do módulo Combustível
     // devem existir mesmo quando o registro foi criado antes dessas funções.
     if (!Array.isArray(state.abastecimentos)) state.abastecimentos = [];
