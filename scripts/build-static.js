@@ -49,8 +49,8 @@ fs.rmSync(path.join(output, fixtureRelativePath), { force: true });
 const appJsPublico = path.join(output, "js", "app.js");
 let codigoApp = fs.readFileSync(appJsPublico, "utf8");
 codigoApp = codigoApp
-  .replace(/;\\\\n(?=\\s*const mesclado)/g, ";\\n")
-  .replace(/\\{\\};\\\\n(?=\\s*baseState)/g, "{};\\n");
+  .replace(/;\\n(?=\s*const mesclado)/g, ";\n")
+  .replace(/\{\};\\n(?=\s*baseState)/g, "{};\n");
 fs.writeFileSync(appJsPublico, codigoApp, "utf8");
 
 const { spawnSync } = require("node:child_process");
