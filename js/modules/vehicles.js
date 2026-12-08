@@ -387,13 +387,14 @@ const VehicleScreens = (function () {
       <section class="card">
         <h2>Trocas de óleo (todas as datas)</h2>
         ${table(
-          [{ label: 'Data' }, { label: 'Km', align: 'right' }, { label: 'Óleo' }, { label: 'Litros', align: 'right' },
+          [{ label: 'Data' }, { label: 'Km', align: 'right' }, { label: 'Óleo' }, { label: 'Origem' }, { label: 'Litros', align: 'right' },
             { label: 'Intervalo km', align: 'right' }, { label: 'Intervalo meses', align: 'right' }, { label: 'Próxima (km)', align: 'right' },
             { label: 'Próxima (data)' }, { label: 'Situação' }, { label: 'Observação' }, { label: 'Custo', align: 'right' }],
           Oil.list(ctx.state, { veiculoId: vehicle.id }).map(t => [
             Utils.formatDate(t.data),
             Utils.formatKm(t.quilometragem),
             esc(t.especificacao),
+            t.origem === 'Externo' ? UI.badge('Óleo externo', 'muted') : UI.badge('Almoxarifado', 'info'),
             Utils.formatQuantity(t.quantidade),
             t.intervaloKm === null ? 'Não configurado' : Utils.formatKm(t.intervaloKm),
             t.intervaloMeses === null ? 'Não configurado' : `${t.intervaloMeses} mês(es)`,
