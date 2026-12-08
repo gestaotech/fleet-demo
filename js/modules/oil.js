@@ -19,6 +19,14 @@ const OilScreens = (function () {
     return Utils.formatMoney(value);
   }
 
+  function partsSummary(record) {
+    const stock = (record.pecasEstoque || []).map(item =>
+      `Almoxarifado: ${item.descricao || item.pecaId} × ${Utils.formatQuantity(item.quantidade)}`);
+    const external = (record.pecasExtras || []).map(item =>
+      `Externa: ${item.descricao} × ${Utils.formatQuantity(item.quantidade)}`);
+    return [...stock, ...external].map(esc).join('<br>') || '—';
+  }
+
   function situacaoBadge(situacao) {
     return UI.badge(situacao, TONE[situacao] || 'muted');
   }
@@ -64,7 +72,7 @@ const OilScreens = (function () {
 
       const rows = Oil.list(ctx.state, { veiculoId, situacao });
       main.querySelector('#oil-list').innerHTML = table(
-        [{ label: 'Data' }, { label: 'Veículo' }, { label: 'Km da troca', align: 'right' }, { label: 'Óleo' }, { label: 'Origem' },
+        [{ label: 'Data' }, { label: 'Veículo' }, { label: 'Km da troca', align: 'right' }, { label: 'Óleo' }, { label: 'Peças adicionais' }, { label: 'Origem' },
           { label: 'Litros', align: 'right' }, { label: 'Próxima (km)', align: 'right' }, { label: 'Próxima (data)' },
           { label: 'Situação' }, { label: 'Custo', align: 'right' }, { label: '' }],
         rows.map(r => [
@@ -72,6 +80,7 @@ const OilScreens = (function () {
           esc(r.veiculoPlaca),
           Utils.formatKm(r.quilometragem),
           esc(r.especificacao),
+          partsSummary(r),
           r.origem === 'Externo' ? UI.badge('Externo', 'muted') : UI.badge('Almoxarifado', 'info'),
           Utils.formatQuantity(r.quantidade),
           r.limiteKm === null ? '—' : Utils.formatKm(r.limiteKm),
@@ -409,6 +418,7 @@ const OilScreens = (function () {
         esc(item.veiculoPlaca),
         Utils.formatKm(item.quilometragem),
         esc(item.especificacao),
+        partsSummary(item),
         Utils.formatQuantity(item.quantidade),
         money(item.valorUnitario),
         money(item.valorTotalCompra ?? item.custoTotal),
@@ -421,7 +431,7 @@ const OilScreens = (function () {
           ${podeExcluir ? `<button type="button" class="btn btn-danger btn-small" data-delete-oil-external="${esc(item.id)}">Excluir</button>` : ''}</div>`,
       ]);
       main.querySelector('#oil-external-list').innerHTML = table(
-        [{ label: 'Compra' }, { label: 'Troca' }, { label: 'Veículo' }, { label: 'Km', align: 'right' }, { label: 'Óleo' },
+        [{ label: 'Compra' }, { label: 'Troca' }, { label: 'Veículo' }, { label: 'Km', align: 'right' }, { label: 'Óleo' }, { label: 'Peças utilizadas' },
           { label: 'Litros', align: 'right' }, { label: 'Valor/litro', align: 'right' }, { label: 'Total pago', align: 'right' }, { label: 'Pagamento' },
           { label: 'Fornecedor' }, { label: 'Manutenção' }, { label: 'Responsável' }, { label: 'Observação' }, { label: '' }],
         rows, 'Nenhum registro de óleo externo.',
