@@ -197,12 +197,12 @@ const App = (function () {
         for (let tentativa = 0; tentativa < 3; tentativa++) {
           const remoto = await Storage.load();
           if (!remoto.ok) break;
-          const mesclado = mergeConcurrentState(baseState || {}, localSnapshot, remoto.state || {});
+          const localAtual = cloneState(state);\n          const mesclado = mergeConcurrentState(baseState || {}, localAtual, remoto.state || {});
           if (mesclado.conflicts.length) {
             conflictBlocked = true;
             syncBanner = 'Outro usuário alterou o mesmo registro. Suas alterações locais foram preservadas; baixe-as antes de recarregar.';
             try {
-              window.sessionStorage.setItem(CHAVE_RECUPERACAO, JSON.stringify({ revision, state: localSnapshot, timestamp: new Date().toISOString(), conflicts: mesclado.conflicts }));
+              window.sessionStorage.setItem(CHAVE_RECUPERACAO, JSON.stringify({ revision, state: localAtual, timestamp: new Date().toISOString(), conflicts: mesclado.conflicts }));
               recoveryKey = CHAVE_RECUPERACAO;
             } catch (erro) { recoveryKey = null; }
             refreshBanner(); UI.toast('Conflito no mesmo registro. Nenhuma alteração foi sobrescrita.', 'error'); return false;
