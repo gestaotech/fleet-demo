@@ -205,6 +205,13 @@ const WarehouseScreens = (function () {
               <option value="Nova e usada">Nova e usada</option>
             </select>
           </label>
+          <label class="field">Ordenar por
+            <select id="stock-order">
+              <option value="recent">Último adicionado</option>
+              <option value="az">A a Z</option>
+              <option value="za">Z a A</option>
+            </select>
+          </label>
           <div class="field field-action">
             <button type="button" class="btn btn-ghost" id="stock-clear">Limpar pesquisa</button>
           </div>
@@ -218,7 +225,17 @@ const WarehouseScreens = (function () {
       const term = termInput.value;
       const situacao = main.querySelector('#stock-situacao').value;
       const uso = main.querySelector('#stock-uso').value;
+      const order = main.querySelector('#stock-order').value;
       const filtered = Warehouse.filterInventory(rows, { termo: term, situacao, uso });
+      if (order === 'az') {
+        filtered.sort((a, b) => String(a.descricao || a.codigo).localeCompare(String(b.descricao || b.codigo), 'pt-BR', { sensitivity: 'base', numeric: true }));
+      } else if (order === 'za') {
+        filtered.sort((a, b) => String(b.descricao || b.codigo).localeCompare(String(a.descricao || a.codigo), 'pt-BR', { sensitivity: 'base', numeric: true }));
+      } else {
+        // state.pecas preserva a ordem de cadastro; inverter exibe primeiro a peça adicionada por último.
+        const position = new Map(rows.map((item, index) => [item.id, index]));
+        filtered.sort((a, b) => position.get(b.id) - position.get(a.id));
+      }
       const filtrando = Boolean(Utils.normalizeText(term)) || situacao !== 'Todas' || uso !== 'Todos';
       main.querySelector('#stock-summary').textContent = filtrando
         ? `Exibindo ${filtered.length} de ${rows.length} peças para o filtro atual.`
@@ -249,10 +266,12 @@ const WarehouseScreens = (function () {
     main.querySelector('#stock-term').addEventListener('input', renderTable);
     main.querySelector('#stock-situacao').addEventListener('change', renderTable);
     main.querySelector('#stock-uso').addEventListener('change', renderTable);
+    main.querySelector('#stock-order').addEventListener('change', renderTable);
     main.querySelector('#stock-clear').addEventListener('click', () => {
       main.querySelector('#stock-term').value = '';
       main.querySelector('#stock-situacao').value = 'Todas';
       main.querySelector('#stock-uso').value = 'Todos';
+      main.querySelector('#stock-order').value = 'recent';
       main.querySelector('#stock-term').focus();
       renderTable();
     });
