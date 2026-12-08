@@ -33,6 +33,8 @@ const Router = (function () {
     { path: '/manutencao/oleo', page: 'oilList' },
     { path: '/manutencao/oleo/nova', page: 'oilForm' },
     { path: '/manutencao/oleo/:id/editar', page: 'oilForm' },
+    { path: '/manutencao/oleo-externo', page: 'oilExternal' },
+    { path: '/manutencao/oleo-externo/:id/editar', page: 'oilExternal' },
     { path: '/manutencao/:id', page: 'maintenanceDetail' },
     { path: '/combustivel', page: 'fuelList' },
     { path: '/combustivel/novo', page: 'fuelForm' },
