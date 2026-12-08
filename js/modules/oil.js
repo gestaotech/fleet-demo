@@ -250,5 +250,120 @@ const OilScreens = (function () {
     });
   }
 
-  return { list, form, situacaoBadge };
+  function externalFormHtml(state, record = null) {
+    const current = record || {
+      veiculoId: '', data: Utils.todayIso(), quilometragem: '', especificacao: '', quantidade: '',
+      valorUnitario: '', intervaloKm: '', intervaloMeses: '', manutencaoId: '',
+      fornecedor: '', responsavel: '', observacao: '',
+    };
+    return `
+      <form class="card form-grid" id="oil-external-form" novalidate>
+        <div class="form-errors full" id="oil-external-errors"></div>
+        <label class="field">Veículo (placa)${UI.searchField('vehicle', state, { id: 'oil-external-veiculo', name: 'veiculoId', required: true, apenasAtivos: true, selectedId: current.veiculoId })}</label>
+        <label class="field">Data da troca<input name="data" type="date" required value="${esc(current.data)}"></label>
+        <label class="field">Quilometragem da troca (km)<input name="quilometragem" type="number" min="0" step="1" inputmode="numeric" required value="${esc(current.quilometragem)}"></label>
+        <label class="field">Especificação do óleo<input name="especificacao" required value="${esc(current.especificacao)}" placeholder="Ex.: 15W40 mineral"></label>
+        <label class="field">Quantidade (litros)<input name="quantidade" inputmode="decimal" required value="${esc(current.quantidade)}" placeholder="Ex.: 28"></label>
+        <label class="field">Valor unitário (R$/litro)<input name="valorUnitario" inputmode="decimal" required value="${esc(current.valorUnitario)}" placeholder="0,00"></label>
+        <label class="field">Fornecedor (opcional)<input name="fornecedor" value="${esc(current.fornecedor || '')}" placeholder="Nome do fornecedor"></label>
+        <label class="field">Intervalo em quilômetros<input name="intervaloKm" type="number" min="0" step="1" inputmode="numeric" value="${esc(current.intervaloKm ?? '')}" placeholder="Ex.: 10000"></label>
+        <label class="field">Intervalo em meses<input name="intervaloMeses" type="number" min="0" step="1" inputmode="numeric" value="${esc(current.intervaloMeses ?? '')}" placeholder="Ex.: 6"></label>
+        <label class="field">Manutenção vinculada (opcional)<select name="manutencaoId"><option value="">Sem vínculo</option>${maintenanceOptions(state, current.manutencaoId || '')}</select></label>
+        <label class="field">Responsável pela troca<input name="responsavel" required value="${esc(current.responsavel)}"></label>
+        <label class="field full">Observação / motivo<input name="observacao" value="${esc(current.observacao || current.motivo || '')}" placeholder="Opcional"></label>
+        <p class="hint full">Registro de óleo comprado fora da empresa. O valor entra nos custos do veículo e não altera o estoque do almoxarifado.</p>
+        <div class="form-actions full">
+          <a class="btn btn-ghost" href="#/manutencao/oleo-externo">Cancelar</a>
+          <button class="btn btn-primary" type="submit">${record ? 'Salvar alterações' : 'Registrar óleo externo'}</button>
+        </div>
+      </form>`;
+  }
+
+  function external(main, params, ctx) {
+    const editing = params.id ? Oil.find(ctx.state, params.id) : null;
+    if (params.id && (!editing || editing.origem !== 'Externo')) {
+      main.innerHTML = `${pageHeader('Registro de óleo externo não encontrado')}<p><a class="link" href="#/manutencao/oleo-externo">Voltar para Óleo externo</a></p>`;
+      return;
+    }
+    main.innerHTML = `
+      ${pageHeader('Óleo externo', 'Registre trocas realizadas com óleo comprado fora da empresa. O lançamento não movimenta o estoque interno.')}
+      <section class="card">
+        <h2>${editing ? 'Editar óleo externo' : 'Registrar óleo externo'}</h2>
+        <div id="oil-external-form-slot"></div>
+      </section>
+      <section class="card">
+        <h2>Óleos externos registrados</h2>
+        <div id="oil-external-list"></div>
+      </section>`;
+    const slot = main.querySelector('#oil-external-form-slot');
+    const bindForm = record => {
+      slot.innerHTML = externalFormHtml(ctx.state, record);
+      const formEl = slot.querySelector('#oil-external-form');
+      const syncSearch = UI.bindSearchFields(formEl, ctx.state);
+      formEl.addEventListener('submit', event => {
+        event.preventDefault();
+        if (formEl.dataset.sending === 'true') return;
+        formEl.dataset.sending = 'true';
+        const button = formEl.querySelector('button[type="submit"]');
+        button.disabled = true;
+        syncSearch();
+        const data = readForm(formEl);
+        data.origemExterna = true;
+        const result = record ? Oil.update(ctx.state, record.id, data) : Oil.createExternal(ctx.state, data);
+        if (!result.ok) {
+          UI.showErrors(formEl.querySelector('#oil-external-errors'), result.errors);
+          formEl.dataset.sending = '';
+          button.disabled = false;
+          return;
+        }
+        ctx.save().then(ok => {
+          if (!ok) { formEl.dataset.sending = ''; button.disabled = false; return; }
+          ctx.toast(record ? 'Registro de óleo externo atualizado.' : 'Troca com óleo externo registrada.');
+          ctx.go('#/manutencao/oleo-externo');
+        });
+      });
+    };
+    bindForm(editing);
+
+    const renderList = () => {
+      const podeExcluir = Boolean(ctx.user && ctx.user.permissoes.includes('admin'));
+      const rows = Oil.externalList(ctx.state).map(item => [
+        Utils.formatDate(item.data),
+        esc(item.veiculoPlaca),
+        Utils.formatKm(item.quilometragem),
+        esc(item.especificacao),
+        Utils.formatQuantity(item.quantidade),
+        money(item.valorUnitario),
+        money(item.custoTotal),
+        esc(item.fornecedor || '—'),
+        item.manutencaoId ? esc(item.manutencaoId) : '—',
+        esc(item.responsavel),
+        esc(item.observacao || item.motivo || '—'),
+        `<div class="row-actions"><a class="link" href="#/manutencao/oleo-externo/${esc(item.id)}/editar">Editar</a>
+          ${podeExcluir ? `<button type="button" class="btn btn-danger btn-small" data-delete-oil-external="${esc(item.id)}">Excluir</button>` : ''}</div>`,
+      ]);
+      main.querySelector('#oil-external-list').innerHTML = table(
+        [{ label: 'Data' }, { label: 'Veículo' }, { label: 'Km', align: 'right' }, { label: 'Óleo' },
+          { label: 'Litros', align: 'right' }, { label: 'Valor/litro', align: 'right' }, { label: 'Total', align: 'right' },
+          { label: 'Fornecedor' }, { label: 'Manutenção' }, { label: 'Responsável' }, { label: 'Observação' }, { label: '' }],
+        rows, 'Nenhum registro de óleo externo.',
+      );
+    };
+    main.querySelector('#oil-external-list').addEventListener('click', event => {
+      const button = event.target.closest('[data-delete-oil-external]');
+      if (!button) return;
+      if (!ctx.user || !ctx.user.permissoes.includes('admin')) {
+        ctx.toast('Somente administradores podem excluir registros de óleo externo.', 'error');
+        return;
+      }
+      if (!UI.confirmAction('Excluir este registro de óleo externo? Esta ação não poderá ser desfeita.')) return;
+      const result = Oil.deleteExternal(ctx.state, button.dataset.deleteOilExternal);
+      if (!result.ok) { ctx.toast(result.errors[0], 'error'); return; }
+      button.disabled = true;
+      ctx.save().then(ok => { if (ok) { ctx.toast('Registro de óleo externo excluído.'); ctx.refresh(); } });
+    });
+    renderList();
+  }
+
+  return { list, form, external, situacaoBadge };
 })();
