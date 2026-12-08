@@ -16,7 +16,7 @@ function setup() {
     parseMoney(value) { return this.parseDecimal(value); },
     round2(value) { return Math.round((Number(value) + Number.EPSILON) * 100) / 100; },
     formatQuantity: value => String(value),
-    isValidDate: value => /^\\d{4}-\\d{2}-\\d{2}$/.test(String(value)),
+    isValidDate: value => String(value).length === 10 && String(value)[4] === "-" && String(value)[7] === "-",
     todayIso: () => "2026-12-08",
     addMonths: value => value,
     daysBetween: () => 100,
@@ -59,7 +59,7 @@ function setup() {
     configuracoes: {},
   };
   const context = { Utils, Vehicles, Warehouse, Maintenance };
-  vm.runInNewContext(source + "\\nglobalThis.__Oil = Oil;", context);
+  vm.runInNewContext(source + String.fromCharCode(10) + "globalThis.__Oil = Oil;", context);
   return { Oil: context.__Oil, state, Warehouse };
 }
 function externalData(overrides = {}) {
@@ -85,7 +85,7 @@ test("registra várias peças do almoxarifado e várias externas na mesma troca"
   assert.equal(result.value.pecasExtras.length, 2);
   assert.equal(result.value.pecasEstoque.length, 2);
   assert.equal(result.value.extraMovimentacaoIds.length, 2);
-  assert.equal(state.pecas.length, 3, "peças externas não são cadastradas no almoxarifado");
+  assert.equal(state.pecas.length, 3);
 });
 
 test("peças exclusivamente externas não geram retirada nem baixa de estoque", () => {
