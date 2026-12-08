@@ -42,6 +42,7 @@ const App = (function () {
     maintenanceDetail: MaintenanceScreens.detail,
     oilList: OilScreens.list,
     oilForm: OilScreens.form,
+    oilExternal: OilScreens.external,
     fuelList: FuelScreens.list,
     fuelForm: FuelScreens.form,
     fuelStockEntry: FuelScreens.stockEntry,
@@ -82,6 +83,7 @@ const App = (function () {
       { label: 'Nova manutenção', href: '#/manutencao/nova' },
       { label: 'Trocas de óleo', href: '#/manutencao/oleo' },
       { label: 'Nova troca de óleo', href: '#/manutencao/oleo/nova' },
+      { label: 'Óleo externo', href: '#/manutencao/oleo-externo' },
     ],
     combustivel: [
       { label: 'Abastecimentos', href: '#/combustivel' },
