@@ -64,7 +64,7 @@ const OilScreens = (function () {
 
       const rows = Oil.list(ctx.state, { veiculoId, situacao });
       main.querySelector('#oil-list').innerHTML = table(
-        [{ label: 'Data' }, { label: 'Veículo' }, { label: 'Km da troca', align: 'right' }, { label: 'Óleo' },
+        [{ label: 'Data' }, { label: 'Veículo' }, { label: 'Km da troca', align: 'right' }, { label: 'Óleo' }, { label: 'Origem' },
           { label: 'Litros', align: 'right' }, { label: 'Próxima (km)', align: 'right' }, { label: 'Próxima (data)' },
           { label: 'Situação' }, { label: 'Custo', align: 'right' }, { label: '' }],
         rows.map(r => [
@@ -72,6 +72,7 @@ const OilScreens = (function () {
           esc(r.veiculoPlaca),
           Utils.formatKm(r.quilometragem),
           esc(r.especificacao),
+          r.origem === 'Externo' ? UI.badge('Externo', 'muted') : UI.badge('Almoxarifado', 'info'),
           Utils.formatQuantity(r.quantidade),
           r.limiteKm === null ? '—' : Utils.formatKm(r.limiteKm),
           r.limiteData === null ? '—' : Utils.formatDate(r.limiteData),
