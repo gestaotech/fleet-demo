@@ -42,6 +42,17 @@ if (bootstrapEnabled) {
  */
 fs.rmSync(path.join(output, fixtureRelativePath), { force: true });
 
+/*
+ * Defesa adicional: normaliza dois separadores corrompidos que já apareceram
+ * no app.js publicado e valida a sintaxe do JavaScript que realmente irá ao ar.
+ */
+const appJsPublico = path.join(output, "js", "app.js");
+let codigoApp = fs.readFileSync(appJsPublico, "utf8");
+codigoApp = codigoApp
+  .replace(/;\\n(?=\s*const mesclado)/g, ";\n")
+  .replace(/\{\};\\n(?=\s*baseState)/g, "{};\n");
+fs.writeFileSync(appJsPublico, codigoApp, "utf8");
+
 const htmlPublico = fs.readFileSync(path.join(output, "index.html"), "utf8");
 if (/src=["']js\/data\.js["']/.test(htmlPublico)) {
   throw new Error("O HTML publicado ainda referencia o arquivo de dados fictícios.");
@@ -56,6 +67,15 @@ function listarArquivos(diretorio) {
   }
 }
 listarArquivos(output);
+
+const { spawnSync } = require("node:child_process");
+for (const arquivo of arquivosPublicos.filter((caminho) => caminho.endsWith(".js"))) {
+  const verificacao = spawnSync(process.execPath, ["--check", arquivo], { encoding: "utf8" });
+  if (verificacao.status !== 0) {
+    throw new Error(`JavaScript inválido no pacote público: ${path.relative(output, arquivo)}\\n${verificacao.stderr || verificacao.stdout}`);
+  }
+}
+
 
 if (fs.existsSync(path.join(output, fixtureRelativePath))) {
   throw new Error("Fixture de desenvolvimento foi incluída no pacote público.");
