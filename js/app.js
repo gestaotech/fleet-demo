@@ -197,7 +197,8 @@ const App = (function () {
         for (let tentativa = 0; tentativa < 3; tentativa++) {
           const remoto = await Storage.load();
           if (!remoto.ok) break;
-          const localAtual = cloneState(state);\n          const mesclado = mergeConcurrentState(baseState || {}, localAtual, remoto.state || {});
+          const localAtual = cloneState(state);
+          const mesclado = mergeConcurrentState(baseState || {}, localAtual, remoto.state || {});
           if (mesclado.conflicts.length) {
             conflictBlocked = true;
             syncBanner = 'Outro usuário alterou o mesmo registro. Suas alterações locais foram preservadas; baixe-as antes de recarregar.';
@@ -554,7 +555,8 @@ const App = (function () {
       state = null;
       return;
     }
-    state = resultado.state || {};\n    baseState = cloneState(state);
+    state = resultado.state || {};
+    baseState = cloneState(state);
     // Compatibilidade com estados antigos: coleções do módulo Combustível
     // devem existir mesmo quando o registro foi criado antes dessas funções.
     if (!Array.isArray(state.abastecimentos)) state.abastecimentos = [];
