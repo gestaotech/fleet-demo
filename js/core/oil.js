@@ -220,11 +220,38 @@ const Oil = (function () {
       errors.push('Vincule a troca a uma manutenção para registrar peças externas somente nela.');
     }
 
+    // Peças adicionais retiradas do almoxarifado. Cada linha gera sua própria saída.
+    const extrasEstoque = Array.isArray(data.pecasEstoque) ? data.pecasEstoque : [];
+    const pecasEstoque = [];
+    const demandaEstoque = new Map();
+    if (pecaId && Number.isFinite(quantidade) && quantidade > 0) {
+      demandaEstoque.set(pecaId, quantidade);
+    }
+    extrasEstoque.forEach((item, index) => {
+      const id = Utils.normalizeText(item && item.pecaId);
+      const part = id ? Warehouse.findPart(state, id) : null;
+      const qty = Utils.parseQuantidade(item && item.quantidade);
+      if (!part) errors.push('Selecione uma peça cadastrada no almoxarifado na linha ' + (index + 1) + '.');
+      if (!Number.isFinite(qty) || qty <= 0) errors.push('Informe uma quantidade válida para a peça do almoxarifado na linha ' + (index + 1) + '.');
+      if (part && Number.isFinite(qty) && qty > 0) {
+        pecasEstoque.push({ pecaId: part.id, descricao: part.descricao, quantidade: qty, valorUnitario: part.valorUnitario });
+        demandaEstoque.set(part.id, (demandaEstoque.get(part.id) || 0) + qty);
+      }
+    });
+    for (const [id, solicitada] of demandaEstoque) {
+      const part = Warehouse.findPart(state, id);
+      const saldo = part ? Warehouse.balance(state, id) : 0;
+      const extrasDaPeca = pecasEstoque.some(item => item.pecaId === id);
+      if (extrasDaPeca && solicitada > saldo) {
+        errors.push('Estoque insuficiente para ' + part.descricao + ' considerando todas as linhas: disponível ' + Utils.formatQuantity(saldo) + ', solicitado ' + Utils.formatQuantity(solicitada) + '.');
+      }
+    }
+
     if (manutencaoId) {
       const manutencao = Maintenance.find(state, manutencaoId);
       if (!manutencao) errors.push('Manutenção vinculada não encontrada.');
       else if (manutencao.veiculoId !== data.veiculoId) errors.push('A manutenção vinculada pertence a outro veículo.');
-      else if ((pecaId || pecasExtras.length) && manutencao.status === 'Concluída') errors.push('Não é possível registrar peças em uma manutenção concluída.');
+      else if ((pecaId || pecasExtras.length || pecasEstoque.length) && manutencao.status === 'Concluída') errors.push('Não é possível registrar peças em uma manutenção concluída.');
     }
 
     return {
@@ -250,6 +277,7 @@ const Oil = (function () {
         fornecedor,
         motivo,
         pecasExtras,
+        pecasEstoque,
       },
     };
   }
@@ -262,8 +290,11 @@ const Oil = (function () {
     const checked = validate(state, data, null);
     if (checked.errors.length) return { ok: false, errors: checked.errors };
     const veiculo = Vehicles.find(state, checked.value.veiculoId);
+    const movimentacoesAntes = state.movimentacoes.length;
     let movimentacaoId = null;
     let valorUnitario = checked.value.valorUnitario;
+    const extraMovimentacaoIds = [];
+    const observacaoBase = `Troca de óleo em ${veiculo ? veiculo.placa : checked.value.veiculoId}`;
 
     if (checked.value.pecaId) {
       const peca = state.pecas.find(p => p.id === checked.value.pecaId);
@@ -274,16 +305,36 @@ const Oil = (function () {
         manutencaoId: checked.value.manutencaoId || null,
         responsavel: checked.value.responsavel,
         data: checked.value.data,
-        observacao: `Óleo para troca em ${veiculo ? veiculo.placa : checked.value.veiculoId}`,
+        observacao: `Óleo para ${observacaoBase}`,
       });
-      if (!retirada.ok) return { ok: false, errors: retirada.errors };
+      if (!retirada.ok) {
+        state.movimentacoes.splice(movimentacoesAntes);
+        return { ok: false, errors: retirada.errors };
+      }
       movimentacaoId = retirada.value.id;
       valorUnitario = peca.valorUnitario;
     }
 
+    for (const item of checked.value.pecasEstoque || []) {
+      const retirada = Warehouse.registerWithdrawal(state, {
+        pecaId: item.pecaId,
+        quantidade: item.quantidade,
+        veiculoId: checked.value.veiculoId,
+        manutencaoId: checked.value.manutencaoId || null,
+        responsavel: checked.value.responsavel,
+        data: checked.value.data,
+        observacao: `Peça utilizada na ${observacaoBase}`,
+      });
+      if (!retirada.ok) {
+        state.movimentacoes.splice(movimentacoesAntes);
+        return { ok: false, errors: retirada.errors };
+      }
+      extraMovimentacaoIds.push(retirada.value.id);
+    }
+
     const record = {
       id: Utils.nextId('OLE', state.trocasOleo, 4),
-      ...checked.value, valorUnitario, movimentacaoId, extraMovimentacaoIds: [],
+      ...checked.value, valorUnitario, movimentacaoId, extraMovimentacaoIds,
     };
     state.trocasOleo.push(record);
     return { ok: true, value: record };
@@ -301,10 +352,37 @@ const Oil = (function () {
     }
     const checked = validate(state, data, id);
     if (checked.errors.length) return { ok: false, errors: checked.errors };
+    const idsAntigos = Array.isArray(record.extraMovimentacaoIds) ? record.extraMovimentacaoIds : [];
+    const pecasAntigas = Array.isArray(record.pecasEstoque) ? record.pecasEstoque : [];
+    const assinatura = items => JSON.stringify(items.map(item => ({ pecaId: item.pecaId, quantidade: Number(item.quantidade) })).sort((a, b) => a.pecaId.localeCompare(b.pecaId)));
+    const pecasSemAlteracao = assinatura(pecasAntigas) === assinatura(checked.value.pecasEstoque || []);
+    if (idsAntigos.length && !pecasSemAlteracao) {
+      return { ok: false, errors: ['As peças do almoxarifado desta troca já geraram retiradas. Para preservar o histórico, não é possível alterá-las nesta tela; registre uma nova troca ou ajuste as retiradas no almoxarifado.'] };
+    }
+    const extraMovimentacaoIds = idsAntigos.slice();
+    if (!idsAntigos.length) {
+      const antes = state.movimentacoes.length;
+      for (const item of checked.value.pecasEstoque || []) {
+        const retirada = Warehouse.registerWithdrawal(state, {
+          pecaId: item.pecaId,
+          quantidade: item.quantidade,
+          veiculoId: checked.value.veiculoId,
+          manutencaoId: checked.value.manutencaoId || null,
+          responsavel: checked.value.responsavel,
+          data: checked.value.data,
+          observacao: `Peça utilizada na troca de óleo ${record.id}`,
+        });
+        if (!retirada.ok) {
+          state.movimentacoes.splice(antes);
+          return { ok: false, errors: retirada.errors };
+        }
+        extraMovimentacaoIds.push(retirada.value.id);
+      }
+    }
     Object.assign(record, checked.value, {
       movimentacaoId: null,
-      // Preserva retiradas antigas já vinculadas à troca; as novas peças externas não geram movimentos.
-      extraMovimentacaoIds: Array.isArray(record.extraMovimentacaoIds) ? record.extraMovimentacaoIds : [],
+      extraMovimentacaoIds,
+      pecasEstoque: pecasSemAlteracao && idsAntigos.length ? pecasAntigas : checked.value.pecasEstoque,
     });
     return { ok: true, value: record };
   }
