@@ -304,13 +304,14 @@ const VehicleScreens = (function () {
       <section class="card">
         <h2>Histórico de manutenções (todas as datas)</h2>
         ${table(
-          [{ label: 'Código' }, { label: 'Entrada' }, { label: 'Conclusão' }, { label: 'Situação' }, { label: 'Problema' }, { label: 'Custo total', align: 'right' }],
+          [{ label: 'Código' }, { label: 'Entrada' }, { label: 'Conclusão' }, { label: 'Situação' }, { label: 'Problema' }, { label: 'Observações' }, { label: 'Custo total', align: 'right' }],
           maintenances.map(m => [
             `<a class="link" href="#/manutencao/${esc(m.id)}">${esc(m.id)}</a>`,
             Utils.formatDateTime(m.dataEntrada),
             Utils.formatDateTime(m.dataConclusao),
             manutencaoBadge(m.status),
             esc(m.descricaoProblema),
+            esc(m.observacoes || '—'),
             Utils.formatMoney(Costs.maintenanceCosts(ctx.state, m.id).total),
           ]),
           'Nenhuma manutenção registrada para este veículo.',
@@ -388,7 +389,7 @@ const VehicleScreens = (function () {
         ${table(
           [{ label: 'Data' }, { label: 'Km', align: 'right' }, { label: 'Óleo' }, { label: 'Litros', align: 'right' },
             { label: 'Intervalo km', align: 'right' }, { label: 'Intervalo meses', align: 'right' }, { label: 'Próxima (km)', align: 'right' },
-            { label: 'Próxima (data)' }, { label: 'Situação' }, { label: 'Custo', align: 'right' }],
+            { label: 'Próxima (data)' }, { label: 'Situação' }, { label: 'Observação' }, { label: 'Custo', align: 'right' }],
           Oil.list(ctx.state, { veiculoId: vehicle.id }).map(t => [
             Utils.formatDate(t.data),
             Utils.formatKm(t.quilometragem),
@@ -399,6 +400,7 @@ const VehicleScreens = (function () {
             t.limiteKm === null ? '—' : Utils.formatKm(t.limiteKm),
             t.limiteData === null ? '—' : Utils.formatDate(t.limiteData),
             OilScreens.situacaoBadge(t.situacao),
+            esc(t.observacao || '—'),
             Utils.formatMoney(t.custoTotal),
           ]),
           'Nenhuma troca de óleo registrada para este veículo.',
