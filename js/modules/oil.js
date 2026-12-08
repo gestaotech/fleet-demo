@@ -77,7 +77,7 @@ const OilScreens = (function () {
           r.limiteData === null ? '—' : Utils.formatDate(r.limiteData),
           situacaoBadge(r.situacao),
           money(r.custoTotal),
-          r.movimentacaoId ? UI.badge('Retirada do estoque', 'info') : `<a class="link" href="#/manutencao/oleo/${esc(r.id)}/editar">Editar</a>`,
+          r.movimentacaoId ? UI.badge('Retirada do estoque', 'info') : (r.origem === 'Externo' ? `<a class="link" href="#/manutencao/oleo-externo/${esc(r.id)}/editar">Óleo externo</a>` : `<a class="link" href="#/manutencao/oleo/${esc(r.id)}/editar">Editar</a>`),
         ]),
         'Nenhuma troca de óleo para o filtro informado.',
       );
