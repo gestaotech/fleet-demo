@@ -144,6 +144,9 @@ const Oil = (function () {
     const quantidade = Utils.parseDecimal(data.quantidade);
     const valorUnitario = Utils.parseMoney(data.valorUnitario);
     const responsavel = Utils.normalizeText(data.responsavel);
+    const origemExterna = data.origemExterna === true || data.origem === 'Externo';
+    const fornecedor = Utils.normalizeText(data.fornecedor);
+    const motivo = Utils.normalizeText(data.motivo);
     const intervaloKm = data.intervaloKm === '' || data.intervaloKm === undefined || data.intervaloKm === null
       ? null : Utils.parseInteger(data.intervaloKm);
     const intervaloMeses = data.intervaloMeses === '' || data.intervaloMeses === undefined || data.intervaloMeses === null
@@ -160,13 +163,14 @@ const Oil = (function () {
     } else {
       errors.push('Informe a quilometragem da troca de óleo.');
     }
-    if (!especificacao) errors.push('Selecione a especificação do óleo no almoxarifado.');
+    if (!especificacao) errors.push(origemExterna ? 'Informe a especificação do óleo comprado fora da empresa.' : 'Selecione a especificação do óleo no almoxarifado.');
     if (!Number.isFinite(quantidade) || quantidade <= 0) errors.push('Informe a quantidade de óleo em litros maior que zero.');
     if (!responsavel) errors.push('Informe o responsável pela troca.');
     if (intervaloKm !== null && (!Number.isInteger(intervaloKm) || intervaloKm <= 0)) errors.push('O intervalo em quilômetros deve ser um número inteiro maior que zero.');
     if (intervaloMeses !== null && (!Number.isInteger(intervaloMeses) || intervaloMeses <= 0)) errors.push('O intervalo em meses deve ser um número inteiro maior que zero.');
 
-    if (!existing && !pecaId) errors.push('Digite e selecione um óleo cadastrado no almoxarifado.');
+    if (!existing && !pecaId && !origemExterna) errors.push('Digite e selecione um óleo cadastrado no almoxarifado.');
+    if (origemExterna && (!Number.isFinite(valorUnitario) || valorUnitario < 0)) errors.push('Informe o valor por litro do óleo externo (zero ou maior).');
     if (pecaId) {
       const peca = state.pecas.find(p => p.id === pecaId);
       if (!peca) errors.push('Óleo selecionado não encontrado no almoxarifado.');
@@ -217,6 +221,9 @@ const Oil = (function () {
         intervaloMeses,
         manutencaoId,
         pecaId,
+        origem: origemExterna ? 'Externo' : (pecaId ? 'Estoque' : (existing?.origem || 'Externo')),
+        fornecedor,
+        motivo,
         pecasExtras: extras.map(item => ({ pecaId: item.pecaId, quantidade: item.quantidade })),
       },
     };
@@ -267,6 +274,10 @@ const Oil = (function () {
     return { ok: true, value: record };
   }
 
+  function createExternal(state, data) {
+    return create(state, { ...data, origemExterna: true });
+  }
+
   function update(state, id, data) {
     const record = find(state, id);
     if (!record) return { ok: false, errors: ['Troca de óleo não encontrada.'] };
@@ -277,6 +288,17 @@ const Oil = (function () {
     if (checked.errors.length) return { ok: false, errors: checked.errors };
     Object.assign(record, checked.value, { movimentacaoId: null, extraMovimentacaoIds: [] });
     return { ok: true, value: record };
+  }
+
+  function externalList(state, filters = {}) {
+    return list(state, filters).filter(item => item.origem === 'Externo');
+  }
+
+  function deleteExternal(state, id) {
+    const index = (state.trocasOleo || []).findIndex(item => item.id === id && item.origem === 'Externo');
+    if (index < 0) return { ok: false, errors: ['Registro de óleo externo não encontrado.'] };
+    const [removed] = state.trocasOleo.splice(index, 1);
+    return { ok: true, value: removed };
   }
 
   /* filtros: { veiculoId, situacao } */
@@ -294,7 +316,7 @@ const Oil = (function () {
           limiteData: info.limiteData,
           kmRestante: info.kmRestante,
           custoTotal: totalCost(state, t),
-          custoOrigem: t.movimentacaoId ? 'Retirada do estoque' : 'Própria',
+          custoOrigem: t.movimentacaoId ? 'Retirada do estoque' : (t.origem === 'Externo' ? 'Externo' : 'Própria'),
         };
       })
       .filter(t => !filters.situacao || filters.situacao === 'Todas' || t.situacao === filters.situacao)
@@ -339,6 +361,6 @@ const Oil = (function () {
 
   return {
     SITUACOES, find, recordsOf, lastChange, configuracoes, ownCost, withdrawalCost, totalCost,
-    status, validate, create, update, list, statusByVehicle, summary,
+    status, validate, create, createExternal, update, externalList, deleteExternal, list, statusByVehicle, summary,
   };
 })();
