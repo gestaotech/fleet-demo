@@ -110,6 +110,16 @@ const MaintenanceScreens = (function () {
         return { data: r.data, origem: 'Almoxarifado', descricao: part ? part.descricao : r.pecaId, quantidade: r.quantidade, valorUnitario: r.valorUnitario, responsavel: r.responsavel };
       }),
       ...costs.externas.map(e => ({ data: e.data, origem: 'Externa', descricao: e.descricao, quantidade: e.quantidade, valorUnitario: e.valorUnitario, responsavel: e.responsavel })),
+      ...costs.trocasOleo.flatMap(t => (t.pecasExtras || [])
+        .filter(item => item && item.descricao)
+        .map(item => ({
+          data: t.data,
+          origem: 'Externa (troca de óleo)',
+          descricao: item.descricao,
+          quantidade: item.quantidade,
+          valorUnitario: item.valorUnitario,
+          responsavel: t.responsavel,
+        }))),
     ].sort((a, b) => a.data.localeCompare(b.data));
 
     const actions = open
