@@ -31,6 +31,7 @@ jobs:
           cache: npm
 
       - name: Instalar dependências reproduzíveis
+        id: install
         run: npm install
 
       - name: Auditar dependências npm
@@ -39,7 +40,9 @@ jobs:
           node -e 'const a=require("./npm-audit.json"); for (const [name,v] of Object.entries(a.vulnerabilities || {})) console.log(JSON.stringify({name,severity:v.severity,isDirect:v.isDirect,range:v.range,fixAvailable:v.fixAvailable,via:v.via.map(x=>typeof x === "string" ? x : x.title)})); console.log("Resumo:", JSON.stringify(a.metadata?.vulnerabilities || {}))'
           npm audit --audit-level=low
 
+      # A auditoria continua sendo bloqueadora, mas não impede build e testes de rodarem.
       - name: Disponibilizar lockfile atualizado para sincronização
+        if: ${{ always() && steps.install.outcome == 'success' }}
         uses: actions/upload-artifact@v5
         with:
           name: package-lock-atualizado
@@ -47,12 +50,15 @@ jobs:
           if-no-files-found: error
 
       - name: Validar estrutura e build
+        if: ${{ always() && steps.install.outcome == 'success' }}
         run: npm run build
 
       - name: Testar regressões do protótipo
+        if: ${{ always() && steps.install.outcome == 'success' }}
         run: npm run test:legacy
 
       - name: Testes unitários
+        if: ${{ always() && steps.install.outcome == 'success' }}
         run: npm test
 
   integracao:
