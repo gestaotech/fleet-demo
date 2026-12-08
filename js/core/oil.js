@@ -354,8 +354,17 @@ const Oil = (function () {
     if (checked.errors.length) return { ok: false, errors: checked.errors };
     const idsAntigos = Array.isArray(record.extraMovimentacaoIds) ? record.extraMovimentacaoIds : [];
     const pecasAntigas = Array.isArray(record.pecasEstoque) ? record.pecasEstoque : [];
-    const assinatura = items => JSON.stringify(items.map(item => ({ pecaId: item.pecaId, quantidade: Number(item.quantidade) })).sort((a, b) => a.pecaId.localeCompare(b.pecaId)));
+    const assinatura = items => JSON.stringify(items.map(item => ({ pecaId: item.pecaId, quantidade: Number(item.quantidade) })).sort((a, b) => String(a.pecaId).localeCompare(String(b.pecaId))));
     const pecasSemAlteracao = assinatura(pecasAntigas) === assinatura(checked.value.pecasEstoque || []);
+    const dadosDaRetiradaAlterados = idsAntigos.length && (
+      record.veiculoId !== checked.value.veiculoId ||
+      record.data !== checked.value.data ||
+      (record.manutencaoId || null) !== (checked.value.manutencaoId || null) ||
+      record.responsavel !== checked.value.responsavel
+    );
+    if (dadosDaRetiradaAlterados) {
+      return { ok: false, errors: ['As peças do almoxarifado já geraram retiradas. Para preservar o histórico, não altere veículo, data, manutenção ou responsável nesta edição; ajuste as retiradas pelo Almoxarifado.'] };
+    }
     if (idsAntigos.length && !pecasSemAlteracao) {
       return { ok: false, errors: ['As peças do almoxarifado desta troca já geraram retiradas. Para preservar o histórico, não é possível alterá-las nesta tela; registre uma nova troca ou ajuste as retiradas no almoxarifado.'] };
     }
