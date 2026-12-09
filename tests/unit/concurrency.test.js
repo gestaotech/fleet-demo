@@ -37,7 +37,7 @@ test("preserva exclusões e detecta exclusão concorrente com edição", () => {
   const semMudanca = { veiculos: [{ id: "V1", placa: "ABC1D23" }] };
   assert.deepEqual(merge(base, excluido, semMudanca).state.veiculos, []);
   const editado = { veiculos: [{ id: "V1", placa: "XYZ9Z99" }] };
-  assert.deepEqual(merge(base, excluido, editado).conflicts, ["veiculos:V1"]);
+  assert.deepEqual(merge(base, excluido, editado).conflicts, ["veiculos:V1.placa"]);
 });
 
 test("concilia parâmetros independentes e detecta conflito no mesmo parâmetro", () => {
