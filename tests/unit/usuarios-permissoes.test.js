@@ -10,7 +10,7 @@ const {
   validarAdministradorRestante,
   validarIdentificador,
 } = require("../../lib/users");
-const { MODULOS, COLECAO_MODULO, paraArrayPg, temPermissao } = require("../../lib/permissions");
+const { MODULOS, COLECAO_MODULO, paraArrayPg, temPermissao, podeLerVeiculos } = require("../../lib/permissions");
 
 function erroDe(fn) {
   try {
@@ -74,6 +74,15 @@ test("cada coleção do estado pertence a um módulo válido", () => {
     assert.ok(MODULOS.includes(modulo), `${colecao} aponta para módulo desconhecido: ${modulo}`);
   }
   assert.equal(COLECAO_MODULO.usuarios, undefined, "usuários não fazem parte do estado");
+});
+
+test("documentos de veículos só podem ser lidos por módulos com acesso aos dados dos veículos", () => {
+  for (const modulo of ["admin", "relatorios", "veiculos", "manutencao", "combustivel"]) {
+    assert.equal(podeLerVeiculos([modulo]), true, `${modulo} deve consultar documentos de veículos`);
+  }
+  assert.equal(podeLerVeiculos(["almoxarifado"]), false);
+  assert.equal(podeLerVeiculos([]), false);
+  assert.equal(podeLerVeiculos(null), false);
 });
 
 test("array de permissões é serializado como literal do PostgreSQL e rejeita valores estranhos", () => {
