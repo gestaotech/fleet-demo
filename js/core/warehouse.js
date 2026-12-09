@@ -218,7 +218,7 @@ const Warehouse = (function () {
     if (!veiculo) errors.push('Informe a placa do veículo de destino.');
     else if (!Vehicles.isActive(veiculo)) errors.push('Veículo inativo não pode receber peças do almoxarifado.');
     if (data.manutencaoId && !manutencao) errors.push('A manutenção informada não foi encontrada.');
-    else if (manutencao && !Maintenance.isOpen(manutencao) && (!existing || existing.manutencaoId !== manutencao.id)) errors.push('A manutenção informada não está aberta.');
+    else if (manutencao && !Maintenance.isOpen(manutencao)) errors.push('A manutenção informada não está aberta.');
     else if (manutencao && veiculo && manutencao.veiculoId !== veiculo.id) errors.push('A manutenção informada pertence a outro veículo.');
     if (!Number.isFinite(quantidade) || quantidade <= 0) {
       errors.push('Informe uma quantidade maior que zero (use fração, como 1/2, se necessário).');
