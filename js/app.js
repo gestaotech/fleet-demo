@@ -119,60 +119,6 @@ const App = (function () {
     return value == null ? value : JSON.parse(JSON.stringify(value));
   }
 
-  function stableValue(value) {
-    if (Array.isArray(value)) return value.map(stableValue);
-    if (value && typeof value === 'object') {
-      return Object.keys(value).sort().reduce((out, key) => { out[key] = stableValue(value[key]); return out; }, {});
-    }
-    return value;
-  }
-
-  function sameValue(a, b) {
-    return JSON.stringify(stableValue(a)) === JSON.stringify(stableValue(b));
-  }
-
-  // Mescla registros por ID. Alterações independentes são preservadas; conflitos no
-  // mesmo registro são recusados para impedir perda silenciosa de dados.
-  function mergeConcurrentState(base, local, remote) {
-    const merged = { ...remote };
-    const conflicts = [];
-    const collections = new Set([...Object.keys(base || {}), ...Object.keys(local || {}), ...Object.keys(remote || {})]);
-    for (const key of collections) {
-      const b = base?.[key], l = local?.[key], r = remote?.[key];
-      if (Array.isArray(b) || Array.isArray(l) || Array.isArray(r)) {
-        const ba = Array.isArray(b) ? b : [], la = Array.isArray(l) ? l : [], ra = Array.isArray(r) ? r : [];
-        const byId = list => new Map(list.filter(item => item && item.id != null).map(item => [String(item.id), item]));
-        const bm = byId(ba), lm = byId(la), rm = byId(ra);
-        const order = [...ra.map(x => String(x.id)), ...la.map(x => String(x.id)).filter(id => !rm.has(id))];
-        const result = [];
-        for (const id of [...new Set(order)]) {
-          const bv = bm.get(id), lv = lm.get(id), rv = rm.get(id);
-          const lc = !sameValue(bv, lv), rc = !sameValue(bv, rv);
-          if (lc && rc && !sameValue(lv, rv)) { conflicts.push(key + ':' + id); continue; }
-          const chosen = lc ? lv : rv;
-          if (chosen !== undefined) result.push(cloneState(chosen));
-        }
-        // Mantém elementos sem ID sem tentar combiná-los automaticamente.
-        const noId = la.filter(x => !x || x.id == null);
-        if (noId.length && !sameValue(ba.filter(x => !x || x.id == null), noId)) {
-          if (!sameValue(ba.filter(x => !x || x.id == null), ra.filter(x => !x || x.id == null))) result.push(...cloneState(noId));
-        } else result.push(...cloneState(ra.filter(x => !x || x.id == null)));
-        merged[key] = result;
-      } else if (key === 'configuracoes' && b && l && r && typeof b === 'object' && typeof l === 'object' && typeof r === 'object') {
-        const obj = { ...r };
-        for (const field of new Set([...Object.keys(b), ...Object.keys(l)])) {
-          const lc = !sameValue(b[field], l[field]), rc = !sameValue(b[field], r[field]);
-          if (lc && rc && !sameValue(l[field], r[field])) conflicts.push(key + ':' + field);
-          else if (lc) obj[field] = cloneState(l[field]);
-        }
-        merged[key] = obj;
-      } else if (!sameValue(b, l)) {
-        if (!sameValue(b, r) && !sameValue(l, r)) conflicts.push(key);
-        else merged[key] = cloneState(l);
-      }
-    }
-    return { state: merged, conflicts };
-  }
 
   /* Salva com mesclagem otimista quando outro usuário grava primeiro. */
   function persist() {
@@ -200,7 +146,7 @@ const App = (function () {
           const remoto = await Storage.load();
           if (!remoto.ok) break;
           const localAtual = cloneState(state);
-          const mesclado = mergeConcurrentState(baseState || {}, localAtual, remoto.state || {});
+          const mesclado = ConcurrentState.merge(baseState || {}, localAtual, remoto.state || {});
           if (mesclado.conflicts.length) {
             conflictBlocked = true;
             syncBanner = 'Outro usuário alterou o mesmo registro. Suas alterações locais foram preservadas; baixe-as antes de recarregar.';

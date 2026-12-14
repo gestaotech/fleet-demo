@@ -7,7 +7,7 @@
  * PUT /api/v1/veiculos/crlv/:id           -> envia ou substitui o CRLV. Corpo: { nomeArquivo, conteudoBase64 }.
  * DELETE /api/v1/veiculos/crlv/:id        -> remove o CRLV (usado ao excluir o veículo).
  *
- * Leitura: qualquer usuário com acesso ao sistema. Escrita: módulo "veiculos".
+ * Leitura: módulos que recebem dados de veículos no workspace. Escrita: módulo "veiculos".
  * O veículo precisa existir no estado operacional da empresa da sessão.
  * A auditoria registra o envio sem o conteúdo do arquivo.
  */
@@ -26,6 +26,7 @@ const {
 const { exigirSessao, exigirPermissao, exigirAlgumaPermissao } = require("../../../../lib/auth");
 const { registrarAuditoria } = require("../../../../lib/audit");
 const { validarArquivoPdf, LIMITE_PDF_BYTES, paraBytea } = require("../../../../lib/documentos");
+const { podeLerVeiculos } = require("../../../../lib/permissions");
 
 const LIMITE_CORPO_BYTES = Math.ceil((LIMITE_PDF_BYTES * 4) / 3) + 64 * 1024;
 
@@ -173,6 +174,9 @@ async function handler(req, res) {
   if (req.method === "PUT") return responderEnvio(req, res, sessao, id);
   if (req.method === "DELETE") return responderExclusao(req, res, sessao, id);
   exigirAlgumaPermissao(sessao);
+  if (!podeLerVeiculos(sessao.permissoes)) {
+    throw new ApiError(403, "SEM_PERMISSAO", "Seu perfil não tem permissão para consultar documentos de veículos.");
+  }
   if (req.query && req.query.arquivo === "1") return responderArquivo(req, res, sessao, id);
   return responderMetadados(res, sessao, id);
 }
