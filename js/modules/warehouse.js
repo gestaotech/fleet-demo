@@ -570,38 +570,80 @@ const WarehouseScreens = (function () {
   function external(main, params, ctx) {
     main.innerHTML = `
       ${pageHeader('Peças externas', 'Peças utilizadas em veículos que não estavam disponíveis no almoxarifado. Não alteram o saldo do estoque.')}
-      <section class="card">
+      <nav class="section-tabs" aria-label="Peças externas">
+        <button type="button" class="btn btn-ghost active" data-external-tab="register" aria-selected="true">Cadastrar peça</button>
+        <button type="button" class="btn btn-ghost" data-external-tab="search" aria-selected="false">Pesquisar peças</button>
+      </nav>
+      <section class="card" data-external-panel="register">
         <h2>Registrar peça externa</h2>
         <div id="external-form-slot"></div>
       </section>
-      <section class="card">
-        <h2>Peças externas registradas</h2>
+      <section class="card" data-external-panel="search" hidden>
+        <h2>Pesquisar peças externas</h2>
+        <div class="filter-bar">
+          <label class="field">Pesquisar por peça, placa, manutenção ou responsável
+            <input type="search" id="external-search" placeholder="Digite a descrição, placa, código da manutenção ou responsável" autocomplete="off">
+          </label>
+          <label class="field">Data inicial<input type="date" id="external-from"></label>
+          <label class="field">Data final<input type="date" id="external-to"></label>
+          <div class="field-action"><button type="button" class="btn btn-ghost" id="external-clear">Limpar filtros</button></div>
+        </div>
         <div id="external-list"></div>
       </section>`;
+    const registerTab = main.querySelector('[data-external-tab="register"]');
+    const searchTab = main.querySelector('[data-external-tab="search"]');
+    const registerPanel = main.querySelector('[data-external-panel="register"]');
+    const searchPanel = main.querySelector('[data-external-panel="search"]');
+    const switchTab = name => {
+      const registering = name === 'register';
+      registerPanel.hidden = !registering;
+      searchPanel.hidden = registering;
+      registerTab.classList.toggle('active', registering);
+      searchTab.classList.toggle('active', !registering);
+      registerTab.setAttribute('aria-selected', String(registering));
+      searchTab.setAttribute('aria-selected', String(!registering));
+    };
+    registerTab.addEventListener('click', () => switchTab('register'));
+    searchTab.addEventListener('click', () => switchTab('search'));
+
     main.querySelector('#external-form-slot').innerHTML = externalFormHtml(ctx.state);
     bindExternalForm(main.querySelector('[data-form="external"]'), ctx, {}, () => ctx.refresh());
 
     const renderExternalList = () => {
       const podeExcluir = Boolean(ctx.user && ctx.user.permissoes.includes('admin'));
-      const rows = Warehouse.externalParts(ctx.state).map(e => {
-        const vehicle = Vehicles.find(ctx.state, e.veiculoId);
-        return {
-          cells: [
-            Utils.formatDate(e.data), esc(e.descricao), String(e.quantidade), money(e.valorUnitario), money(e.valorTotal),
-            esc(vehicle ? vehicle.placa : e.veiculoId), e.manutencaoId ? esc(e.manutencaoId) : '—',
-            esc(e.responsavel), esc(e.motivo || '—'),
-          ],
-          footer: `<button type="button" class="btn btn-ghost btn-sm" data-edit-external="${esc(e.id)}">Editar</button>
-            ${podeExcluir ? `<button type="button" class="btn btn-danger btn-sm" data-delete-external="${esc(e.id)}">Excluir</button>` : ''}`,
-        };
-      });
+      const termo = Utils.searchKey(main.querySelector('#external-search').value);
+      const from = main.querySelector('#external-from').value;
+      const to = main.querySelector('#external-to').value;
+      const rows = Warehouse.externalParts(ctx.state, { from, to })
+        .filter(e => {
+          if (!termo) return true;
+          const vehicle = Vehicles.find(ctx.state, e.veiculoId);
+          const searchable = Utils.searchKey([
+            e.id, e.descricao, e.veiculoId, vehicle ? vehicle.placa : '',
+            e.manutencaoId, e.responsavel, e.motivo, e.fornecedor,
+          ].filter(Boolean).join(' '));
+          return searchable.includes(termo);
+        })
+        .map(e => {
+          const vehicle = Vehicles.find(ctx.state, e.veiculoId);
+          return {
+            cells: [
+              Utils.formatDate(e.data), esc(e.descricao), String(e.quantidade), money(e.valorUnitario), money(e.valorTotal),
+              esc(vehicle ? vehicle.placa : e.veiculoId), e.manutencaoId ? esc(e.manutencaoId) : '—',
+              esc(e.responsavel), esc(e.motivo || '—'),
+            ],
+            footer: `<button type="button" class="btn btn-ghost btn-sm" data-edit-external="${esc(e.id)}">Editar</button>
+              ${podeExcluir ? `<button type="button" class="btn btn-danger btn-sm" data-delete-external="${esc(e.id)}">Excluir</button>` : ''}`,
+          };
+        });
       main.querySelector('#external-list').innerHTML = table(
         [{ label: 'Data' }, { label: 'Descrição' }, { label: 'Qtd.', align: 'right' }, { label: 'Valor unit.', align: 'right' },
           { label: 'Total', align: 'right' }, { label: 'Veículo' }, { label: 'Manutenção' }, { label: 'Responsável' }, { label: 'Motivo' }],
-        rows, 'Nenhuma peça externa registrada.',
+        rows, 'Nenhuma peça externa corresponde à pesquisa ou ao período selecionado.',
       );
     };
     const showEditForm = record => {
+      switchTab('register');
       const slot = main.querySelector('#external-form-slot');
       slot.innerHTML = externalFormHtml(ctx.state, { record });
       bindExternalForm(slot.querySelector('[data-form="external"]'), ctx, { record }, () => {
@@ -628,8 +670,18 @@ const WarehouseScreens = (function () {
         const result = Warehouse.deleteExternalPart(ctx.state, id);
         if (!result.ok) { ctx.toast(result.errors[0], 'error'); return; }
         deleteButton.disabled = true;
-        ctx.save().then(ok => { if (ok) { ctx.toast('Registro de peça externa excluído.'); ctx.refresh(); } });
+        ctx.save().then(ok => { if (ok) { ctx.toast('Registro de peça externa excluído.'); renderExternalList(); } });
       }
+    });
+    ['#external-search', '#external-from', '#external-to'].forEach(selector => {
+      const input = main.querySelector(selector);
+      input.addEventListener(selector === '#external-search' ? 'input' : 'change', renderExternalList);
+    });
+    main.querySelector('#external-clear').addEventListener('click', () => {
+      main.querySelector('#external-search').value = '';
+      main.querySelector('#external-from').value = '';
+      main.querySelector('#external-to').value = '';
+      renderExternalList();
     });
     renderExternalList();
   }
