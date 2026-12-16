@@ -570,15 +570,11 @@ const WarehouseScreens = (function () {
   function external(main, params, ctx) {
     main.innerHTML = `
       ${pageHeader('Peças externas', 'Peças utilizadas em veículos que não estavam disponíveis no almoxarifado. Não alteram o saldo do estoque.')}
-      <nav class="section-tabs" aria-label="Peças externas">
-        <button type="button" class="btn btn-ghost active" data-external-tab="register" aria-selected="true">Cadastrar peça</button>
-        <button type="button" class="btn btn-ghost" data-external-tab="search" aria-selected="false">Pesquisar peças</button>
-      </nav>
-      <section class="card" data-external-panel="register">
+      <section class="card">
         <h2>Registrar peça externa</h2>
         <div id="external-form-slot"></div>
       </section>
-      <section class="card" data-external-panel="search" hidden>
+      <section class="card">
         <h2>Pesquisar peças externas</h2>
         <div class="filter-bar">
           <label class="field">Pesquisar por peça, placa, manutenção ou responsável
@@ -590,22 +586,6 @@ const WarehouseScreens = (function () {
         </div>
         <div id="external-list"></div>
       </section>`;
-    const registerTab = main.querySelector('[data-external-tab="register"]');
-    const searchTab = main.querySelector('[data-external-tab="search"]');
-    const registerPanel = main.querySelector('[data-external-panel="register"]');
-    const searchPanel = main.querySelector('[data-external-panel="search"]');
-    const switchTab = name => {
-      const registering = name === 'register';
-      registerPanel.hidden = !registering;
-      searchPanel.hidden = registering;
-      registerTab.classList.toggle('active', registering);
-      searchTab.classList.toggle('active', !registering);
-      registerTab.setAttribute('aria-selected', String(registering));
-      searchTab.setAttribute('aria-selected', String(!registering));
-    };
-    registerTab.addEventListener('click', () => switchTab('register'));
-    searchTab.addEventListener('click', () => switchTab('search'));
-
     main.querySelector('#external-form-slot').innerHTML = externalFormHtml(ctx.state);
     bindExternalForm(main.querySelector('[data-form="external"]'), ctx, {}, () => ctx.refresh());
 
@@ -643,8 +623,8 @@ const WarehouseScreens = (function () {
       );
     };
     const showEditForm = record => {
-      switchTab('register');
       const slot = main.querySelector('#external-form-slot');
+      slot.scrollIntoView({ behavior: 'smooth', block: 'start' });
       slot.innerHTML = externalFormHtml(ctx.state, { record });
       bindExternalForm(slot.querySelector('[data-form="external"]'), ctx, { record }, () => {
         slot.innerHTML = externalFormHtml(ctx.state);
