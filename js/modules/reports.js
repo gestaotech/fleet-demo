@@ -128,10 +128,10 @@ const ReportScreens = (function () {
         return {
           html: `<section class="card">${table(
             [{ label: 'Placa' }, { label: 'Marca' }, { label: 'Identificação' }, { label: 'Km atual', align: 'right' },
-              { label: 'Data de entrada' }, { label: 'Operacional' }, { label: 'Consumo médio no período' }, { label: 'Manutenção', align: 'right' },
+              { label: 'Data de entrada' }, { label: 'Situação cadastral' }, { label: 'Operacional' }, { label: 'Consumo médio no período' }, { label: 'Manutenção', align: 'right' },
               { label: 'Combustível', align: 'right' }, { label: 'Custo total', align: 'right' }, { label: '' }],
             rows.map(v => [`<strong>${esc(v.placa)}</strong>`, esc(v.marca), esc(v.identificacao), Utils.formatKm(v.kmAtual),
-              UI.situacaoBadge(v.situacao), UI.operacionalBadge(v.operacional),
+              Utils.formatDate(v.dataEntrada), UI.situacaoBadge(v.situacao), UI.operacionalBadge(v.operacional),
               v.consumoMedio === null ? badge('Sem dados', 'muted') : badge(`${String(v.consumoMedio).replace('.', ',')} km/l`, 'ok'),
               money(v.custoManutencao), money(v.custoCombustivel), money(v.custoTotal),
               `<a class="link" href="#/veiculos/${esc(v.id)}">Detalhes</a>`]),
