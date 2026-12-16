@@ -309,7 +309,8 @@ const Reports = (function () {
     const withdrawals = withdrawalsReport(state, period).totals;
     const fuel = fuelReport(state, period);
     const oil = oilReport(state, period);
-    const gastosExternos = ExternalSpending.summary(ExternalSpending.list(state, period));
+    const gastosExternosRows = ExternalSpending.list(state, period);
+    const gastosExternos = { ...ExternalSpending.summary(gastosExternosRows), rows: gastosExternosRows };
     const entries = state.movimentacoes
       .filter(m => m.tipo === 'Entrada' && Utils.inPeriod(m.data, period.from, period.to));
     const external = Warehouse.externalParts(state, period);
