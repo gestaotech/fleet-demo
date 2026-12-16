@@ -494,3 +494,78 @@ textarea { resize: vertical; }
 @keyframes mobile-picker-in { from { transform: translateY(14px); opacity: .6; } to { transform: translateY(0); opacity: 1; } }
 @media (min-width: 861px) { .mobile-picker-backdrop { display: none !important; } }
 @media (prefers-reduced-motion: reduce) { .mobile-picker { animation: none; } }
+
+
+/* Impressão de relatórios: A4 em paisagem, sem cortes horizontais. */
+@page {
+  size: A4 landscape;
+  margin: 10mm;
+}
+@media print {
+  html, body {
+    width: 100% !important;
+    min-width: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+    font-size: 9pt !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  #app, .app-body, .content, .report-layout, .report-content {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+  .app-header, .sidebar, .app-footer, .toast-region, .report-menu,
+  .report-actions, .filter-bar, .btn, .page-actions {
+    display: none !important;
+  }
+  .report-content .card, .report-content section {
+    box-shadow: none !important;
+    max-width: none !important;
+    overflow: visible !important;
+  }
+  .report-content .card {
+    break-inside: auto !important;
+    page-break-inside: auto !important;
+    border: 0 !important;
+    padding: 3mm 0 !important;
+    margin: 0 0 3mm !important;
+  }
+  .table-wrap {
+    width: 100% !important;
+    max-width: none !important;
+    overflow: visible !important;
+    border: 0 !important;
+  }
+  .data-table {
+    width: 100% !important;
+    min-width: 0 !important;
+    table-layout: auto !important;
+    border-collapse: collapse !important;
+    font-size: 7.5pt !important;
+  }
+  .data-table thead { display: table-header-group; }
+  .data-table tfoot { display: table-footer-group; }
+  .data-table tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+  .data-table th, .data-table td {
+    padding: 3px 4px !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+    word-break: normal !important;
+  }
+  .kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 5px !important;
+  }
+  .kpi { break-inside: avoid; page-break-inside: avoid; }
+  h1, h2, h3 { break-after: avoid; page-break-after: avoid; }
+  a { color: #000 !important; text-decoration: none !important; }
+}
