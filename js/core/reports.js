@@ -25,7 +25,7 @@ const Reports = (function () {
     const period = { from: filters.from, to: filters.to };
     return Vehicles.filter(state, filters).map(v => {
       const costs = Costs.vehicleCosts(state, v.id, period);
-      const consumo = Fuel.consumption(state, v.id);
+      const consumo = Fuel.consumption(state, v.id, period);
       return {
         ...v,
         operacional: Vehicles.operationalStatus(state, v.id),
@@ -215,7 +215,10 @@ const Reports = (function () {
         ...m,
         veiculoPlaca: vehicle ? vehicle.placa : m.veiculoId,
         veiculoMarca: vehicle ? vehicle.marca : '',
-        pecasUtilizadas: costs.retiradas.length + costs.externas.length,
+        pecasUtilizadas: costs.retiradas.length + costs.externas.length + costs.trocasOleo.reduce((total, troca) => total + (troca.pecasExtras || []).filter(item => item && item.descricao).length, 0),
+        custoPecasAlmoxarifado: costs.pecasAlmoxarifado,
+        custoPecasExternas: costs.pecasExternas,
+        custoOleoProprio: costs.trocasOleoProprias,
         custoPecas: costs.pecas,
         despesas: costs.outrasDespesas,
         custoTotal: costs.total,
@@ -306,10 +309,14 @@ const Reports = (function () {
     const withdrawals = withdrawalsReport(state, period).totals;
     const fuel = fuelReport(state, period);
     const oil = oilReport(state, period);
-    const gastosExternos = ExternalSpending.summary(ExternalSpending.list(state, period));
+    const gastosExternosRows = ExternalSpending.list(state, period);
+    const gastosExternos = { ...ExternalSpending.summary(gastosExternosRows), rows: gastosExternosRows };
     const entries = state.movimentacoes
       .filter(m => m.tipo === 'Entrada' && Utils.inPeriod(m.data, period.from, period.to));
     const external = Warehouse.externalParts(state, period);
+    const extrasDeTrocas = (state.trocasOleo || [])
+      .filter(t => Utils.inPeriod(t.data, period.from, period.to))
+      .flatMap(t => (t.pecasExtras || []).filter(item => item && item.descricao));
     const warehouse = warehouseReport(state);
 
     return {
@@ -325,9 +332,13 @@ const Reports = (function () {
         retiradasValor: withdrawals.valor,
       },
       externas: {
-        quantidade: external.reduce((acc, e) => acc + e.quantidade, 0),
-        valor: Utils.sum(external, e => e.valorTotal),
-        registros: external.length,
+        quantidade: external.reduce((acc, e) => acc + e.quantidade, 0) + extrasDeTrocas.reduce((acc, item) => acc + Number(item.quantidade || 0), 0),
+        valor: Utils.round2(Utils.sum(external, e => e.valorTotal) + Utils.sum(extrasDeTrocas, item => Number(item.quantidade || 0) * Number(item.valorUnitario || 0))),
+        registros: external.length + extrasDeTrocas.length,
+        registrosDiretos: external.length,
+        registrosEmTrocas: extrasDeTrocas.length,
+        quantidadeEmTrocas: extrasDeTrocas.reduce((acc, item) => acc + Number(item.quantidade || 0), 0),
+        valorEmTrocas: Utils.round2(Utils.sum(extrasDeTrocas, item => Number(item.quantidade || 0) * Number(item.valorUnitario || 0))),
       },
       combustivel: fuel.totals,
       trocasOleo: oil.totals,
