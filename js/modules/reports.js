@@ -221,11 +221,11 @@ const ReportScreens = (function () {
                  </section>
                  <section class="card">${table(
                    [{ label: 'Código' }, { label: 'Veículo' }, { label: 'Problema' }, { label: 'Entrada' }, { label: 'Km entrada', align: 'right' }, { label: 'Conclusão' },
-                     { label: 'Responsável' }, { label: 'Situação' }, { label: 'Peças almoxarifado', align: 'right' }, { label: 'Peças externas', align: 'right' },
+                     { label: 'Responsável' }, { label: 'Observações' }, { label: 'Situação' }, { label: 'Peças almoxarifado', align: 'right' }, { label: 'Peças externas', align: 'right' },
                      { label: 'Óleo/custo próprio', align: 'right' }, { label: 'Despesas', align: 'right' }, { label: 'Custo total', align: 'right' }],
                    r.rows.map(x => [esc(x.id), esc(x.veiculoPlaca), esc(x.descricaoProblema), Utils.formatDateTime(x.dataEntrada),
                      x.quilometragem === null || x.quilometragem === undefined ? '—' : Utils.formatKm(x.quilometragem),
-                     Utils.formatDateTime(x.dataConclusao), esc(x.responsavel), UI.manutencaoBadge(x.status), money(x.custoPecasAlmoxarifado),
+                     Utils.formatDateTime(x.dataConclusao), esc(x.responsavel), esc(x.observacoes || '—'), UI.manutencaoBadge(x.status), money(x.custoPecasAlmoxarifado),
                      money(x.custoPecasExternas), money(x.custoOleoProprio), money(x.despesas), money(x.custoTotal)]),
                    'Nenhuma manutenção corresponde ao filtro.')}</section>`,
           csv: {
@@ -302,13 +302,13 @@ const ReportScreens = (function () {
                    [{ label: 'Data' }, { label: 'Veículo' }, { label: 'Km da troca', align: 'right' }, { label: 'Óleo' }, { label: 'Litros', align: 'right' },
                      { label: 'Intervalo km', align: 'right' }, { label: 'Intervalo meses', align: 'right' }, { label: 'Próxima (km)', align: 'right' },
                      { label: 'Próxima (data)' }, { label: 'Situação' }, { label: 'Custo', align: 'right' }, { label: 'Origem do custo' }, { label: 'Manutenção' },
-                     { label: 'Fornecedor' }, { label: 'Responsável' }, { label: 'Data compra' }, { label: 'Pagamento' }, { label: 'Documento' }, { label: 'Observação' }],
+                     { label: 'Fornecedor' }, { label: 'Responsável' }, { label: 'Data compra' }, { label: 'Pagamento' }, { label: 'Documento' }, { label: 'Motivo' }, { label: 'Observação' }],
                    r.rows.map(t => [Utils.formatDate(t.data), esc(t.veiculoPlaca), Utils.formatKm(t.quilometragem), esc(t.especificacao),
                      Utils.formatQuantity(t.quantidade), t.intervaloKm === null ? 'Não configurado' : Utils.formatKm(t.intervaloKm),
                      t.intervaloMeses === null ? 'Não configurado' : `${t.intervaloMeses} mês(es)`, t.limiteKm === null ? '—' : Utils.formatKm(t.limiteKm),
                      t.limiteData === null ? '—' : Utils.formatDate(t.limiteData), OilScreens.situacaoBadge(t.situacao), money(t.custoTotal), esc(t.custoOrigem),
                      esc(t.manutencaoId || '—'), esc(t.fornecedor || '—'), esc(t.responsavel || '—'), t.dataCompra ? Utils.formatDate(t.dataCompra) : '—',
-                     esc(t.formaPagamento || '—'), esc(t.documentoCompra || '—'), esc(t.observacao || '—')]),
+                     esc(t.formaPagamento || '—'), esc(t.documentoCompra || '—'), esc(t.motivo || '—'), esc(t.observacao || '—')]),
                    'Nenhuma troca de óleo para o filtro informado.')}</section>`,
           csv: {
             name: 'relatorio-trocas-oleo',
@@ -416,9 +416,18 @@ const ReportScreens = (function () {
             money(v.custoManutencao), money(v.custoCombustivel), money(v.custoTotal)]),
         );
         const rankingCsv = r.veiculosPorCusto.map(v => [v.placa, v.situacao, v.operacional, v.custoManutencao, v.custoCombustivel, v.custoTotal]);
+        const gastosDetalhados = table(
+          [{ label: 'Data' }, { label: 'Tipo' }, { label: 'Descrição' }, { label: 'Qtd.', align: 'right' }, { label: 'Valor unit.', align: 'right' },
+            { label: 'Total', align: 'right' }, { label: 'Fornecedor' }, { label: 'Responsável' }, { label: 'Origem' }, { label: 'Observação' }],
+          r.gastosExternos.rows.map(g => [Utils.formatDate(g.data), esc(g.tipo), esc(g.descricao), Utils.formatQuantity(g.quantidade), money(g.valorUnitario),
+            money(g.valorTotal), esc(g.fornecedor || (g.retiradaEstoque ? 'Estoque interno' : '—')), esc(g.responsavel),
+            g.retiradaEstoque ? 'Retirada do estoque' : 'Compra externa', esc(g.observacao || '—')]),
+          'Nenhum gasto externo no período selecionado.',
+        );
         return {
           html: `${sectionHtml}
                  <section class="card report-section"><h2>Veículos por custo total</h2>${ranking}</section>
+                 <section class="card report-section"><h2>Detalhamento dos gastos externos</h2>${gastosDetalhados}</section>
                  <p class="muted small">As trocas de óleo com custo próprio já estão incluídas no total de manutenção. O combustível é somado uma única vez no total geral. Gastos externos aparecem em seção separada e não são somados ao custo da frota, evitando misturar compras/retiradas com custos de veículos.</p>`,
           csv: {
             name: 'relatorio-completo',
