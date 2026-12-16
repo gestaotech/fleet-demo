@@ -127,8 +127,8 @@ const ReportScreens = (function () {
         const rows = Reports.vehiclesReport(ctx.state, f);
         return {
           html: `<section class="card">${table(
-            [{ label: 'Placa' }, { label: 'Marca / modelo' }, { label: 'Identificação' }, { label: 'Km atual', align: 'right' },
-              { label: 'Cadastro' }, { label: 'Operacional' }, { label: 'Consumo médio no período' }, { label: 'Manutenção', align: 'right' },
+            [{ label: 'Placa' }, { label: 'Marca' }, { label: 'Identificação' }, { label: 'Km atual', align: 'right' },
+              { label: 'Data de entrada' }, { label: 'Operacional' }, { label: 'Consumo médio no período' }, { label: 'Manutenção', align: 'right' },
               { label: 'Combustível', align: 'right' }, { label: 'Custo total', align: 'right' }, { label: '' }],
             rows.map(v => [`<strong>${esc(v.placa)}</strong>`, esc(v.marca), esc(v.identificacao), Utils.formatKm(v.kmAtual),
               UI.situacaoBadge(v.situacao), UI.operacionalBadge(v.operacional),
@@ -138,8 +138,8 @@ const ReportScreens = (function () {
             'Nenhum veículo corresponde ao filtro.')}</section>`,
           csv: {
             name: 'relatorio-veiculos',
-            headers: ['Placa', 'Marca', 'Identificação', 'Km atual', 'Situação cadastral', 'Situação operacional', 'Consumo médio (km/l)', 'Custo manutenção', 'Custo combustível', 'Custo total'],
-            rows: rows.map(v => [v.placa, v.marca, v.identificacao, v.kmAtual, v.situacao, v.operacional,
+            headers: ['Placa', 'Marca', 'Identificação', 'Km atual', 'Data de entrada', 'Situação cadastral', 'Situação operacional', 'Consumo médio (km/l)', 'Custo manutenção', 'Custo combustível', 'Custo total'],
+            rows: rows.map(v => [v.placa, v.marca, v.identificacao, v.kmAtual, v.dataEntrada, v.situacao,
               v.consumoMedio === null ? 'Dados insuficientes' : v.consumoMedio, v.custoManutencao, v.custoCombustivel, v.custoTotal]),
           },
         };
@@ -160,17 +160,17 @@ const ReportScreens = (function () {
                    ${kpi('Estoque baixo', r.totals.baixo)}
                  </section>
                  <section class="card">${table(
-                   [{ label: 'Código' }, { label: 'Descrição' }, { label: 'Valor unit.', align: 'right' }, { label: 'Saldo', align: 'right' },
-                     { label: 'Mínimo', align: 'right' }, { label: 'Valor estimado', align: 'right' }, { label: 'Entradas', align: 'right' },
-                     { label: 'Retiradas', align: 'right' }, { label: 'Situação' }],
-                   r.rows.map(x => [esc(x.codigo), esc(x.descricao), money(x.valorUnitario), `<strong>${x.saldo}</strong>`, String(x.estoqueMinimo),
-                     money(x.valorEstimado), String(x.entradas), String(x.retiradas),
+                   [{ label: 'Código' }, { label: 'Descrição' }, { label: 'Palavras-chave' }, { label: 'Cadastro' }, { label: 'Observação' },
+                     { label: 'Valor unit.', align: 'right' }, { label: 'Saldo', align: 'right' }, { label: 'Mínimo', align: 'right' },
+                     { label: 'Valor estimado', align: 'right' }, { label: 'Entradas', align: 'right' }, { label: 'Retiradas', align: 'right' }, { label: 'Situação' }],
+                   r.rows.map(x => [esc(x.codigo), esc(x.descricao), esc(x.palavrasChave || '—'), Utils.formatDate(x.dataEntrada), esc(x.observacao || '—'),
+                     money(x.valorUnitario), `<strong>${x.saldo}</strong>`, String(x.estoqueMinimo), money(x.valorEstimado), String(x.entradas), String(x.retiradas),
                      x.saldo === 0 ? badge('Zerado', 'danger') : x.baixo ? badge('Estoque baixo', 'warn') : badge('Normal', 'ok')]),
                    'Nenhuma peça corresponde ao filtro.')}</section>`,
           csv: {
             name: 'relatorio-almoxarifado',
-            headers: ['Código', 'Descrição', 'Valor unitário', 'Saldo', 'Mínimo', 'Valor estimado', 'Entradas', 'Retiradas', 'Estoque baixo'],
-            rows: r.rows.map(x => [x.codigo, x.descricao, x.valorUnitario, x.saldo, x.estoqueMinimo, x.valorEstimado, x.entradas, x.retiradas, x.baixo ? 'Sim' : 'Não']),
+            headers: ['Código', 'Descrição', 'Palavras-chave', 'Data de cadastro', 'Observação', 'Valor unitário', 'Saldo', 'Mínimo', 'Valor estimado', 'Entradas', 'Retiradas', 'Estoque baixo'],
+            rows: r.rows.map(x => [x.codigo, x.descricao, x.palavrasChave || '', x.dataEntrada, x.observacao || '', x.valorUnitario, x.saldo, x.estoqueMinimo, x.valorEstimado, x.entradas, x.retiradas, x.baixo ? 'Sim' : 'Não']),
           },
         };
       });
@@ -186,20 +186,20 @@ const ReportScreens = (function () {
         return {
           html: `<section class="kpi-grid">${kpi('Unidades retiradas', r.totals.quantidade)}${kpi('Valor total', money(r.totals.valor))}</section>
                  <section class="card">${table(
-                   [{ label: 'Data' }, { label: 'Peça' }, { label: 'Qtd.', align: 'right' }, { label: 'Veículo' }, { label: 'Responsável' },
-                     { label: 'Valor', align: 'right' }, { label: 'Origem' }],
+                   [{ label: 'Registro' }, { label: 'Data' }, { label: 'Peça' }, { label: 'Qtd.', align: 'right' }, { label: 'Valor unit.', align: 'right' },
+                     { label: 'Total', align: 'right' }, { label: 'Veículo' }, { label: 'Responsável' }, { label: 'Manutenção/origem' }, { label: 'Observação' }],
                    r.rows.map(x => {
                      const v = Vehicles.find(ctx.state, x.veiculoId);
-                     return [Utils.formatDate(x.data), esc(x.pecaDescricao), String(x.quantidade), esc(v ? v.placa : x.veiculoId),
-                       esc(x.responsavel), money(x.valorTotal), esc(x.origem)];
+                     return [esc(x.id), Utils.formatDate(x.data), esc(x.pecaDescricao), String(x.quantidade), money(x.valorUnitario), money(x.valorTotal),
+                       esc(v ? v.placa : x.veiculoId), esc(x.responsavel), esc(x.origem), esc(x.observacao || '—')];
                    }),
                    'Nenhuma retirada no período selecionado.')}</section>`,
           csv: {
             name: 'relatorio-retiradas',
-            headers: ['Data', 'Peça', 'Quantidade', 'Veículo', 'Responsável', 'Valor unitário', 'Valor total', 'Origem'],
+            headers: ['Registro', 'Data', 'Peça', 'Quantidade', 'Valor unitário', 'Valor total', 'Veículo', 'Responsável', 'Manutenção/origem', 'Observação'],
             rows: r.rows.map(x => {
               const v = Vehicles.find(ctx.state, x.veiculoId);
-              return [Utils.formatDate(x.data), x.pecaDescricao, x.quantidade, v ? v.placa : x.veiculoId, x.responsavel, x.valorUnitario, x.valorTotal, x.origem];
+              return [x.id, Utils.formatDate(x.data), x.pecaDescricao, x.quantidade, x.valorUnitario, x.valorTotal, v ? v.placa : x.veiculoId, x.responsavel, x.origem, x.observacao || ''];
             }),
           },
         };
