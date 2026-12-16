@@ -360,7 +360,7 @@ const ReportScreens = (function () {
 
   function full(main, params, ctx) {
     reportPage(main, ctx, 'completo', 'Relatório completo',
-      'Visão consolidada da frota, do almoxarifado, da manutenção e do combustível. Use Imprimir para gerar PDF pelo navegador.',
+      'O período filtra lançamentos pela data do evento; estoque e situação da frota são retratos atuais. Em Manutenções, o período seleciona pela data de entrada e o custo é o histórico integral de cada manutenção.',
       periodFields(),
       (f) => {
         const r = Reports.fullReport(ctx.state, f);
@@ -428,7 +428,7 @@ const ReportScreens = (function () {
           html: `${sectionHtml}
                  <section class="card report-section"><h2>Veículos por custo total</h2>${ranking}</section>
                  <section class="card report-section"><h2>Detalhamento dos gastos externos</h2>${gastosDetalhados}</section>
-                 <p class="muted small">As trocas de óleo com custo próprio já estão incluídas no total de manutenção. O combustível é somado uma única vez no total geral. Gastos externos aparecem em seção separada e não são somados ao custo da frota, evitando misturar compras/retiradas com custos de veículos.</p>`,
+                 <p class="muted small">As trocas de óleo com custo próprio já estão incluídas no total de manutenção. O combustível é somado uma única vez no total geral. O quadro Manutenções seleciona pela data de entrada e mostra o custo histórico integral; Custos acumulados soma lançamentos pela data do evento, por isso os totais podem divergir conforme o período. Gastos externos aparecem em seção separada e não são somados ao custo da frota, evitando misturar compras/retiradas com custos de veículos.</p>`,
           csv: {
             name: 'relatorio-completo',
             headers: ['Seção', 'Indicador', 'Valor', 'Placa', 'Situação cadastral', 'Situação operacional', 'Custo manutenção', 'Custo combustível', 'Custo total', 'Data gasto', 'Tipo gasto', 'Descrição gasto', 'Quantidade', 'Valor unitário gasto', 'Total gasto', 'Fornecedor', 'Responsável pelo gasto', 'Origem do gasto', 'Observação do gasto'],
