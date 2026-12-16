@@ -431,8 +431,12 @@ const ReportScreens = (function () {
                  <p class="muted small">As trocas de óleo com custo próprio já estão incluídas no total de manutenção. O combustível é somado uma única vez no total geral. Gastos externos aparecem em seção separada e não são somados ao custo da frota, evitando misturar compras/retiradas com custos de veículos.</p>`,
           csv: {
             name: 'relatorio-completo',
-            headers: ['Seção', 'Indicador', 'Valor', 'Placa', 'Situação cadastral', 'Situação operacional', 'Custo manutenção', 'Custo combustível', 'Custo total'],
-            rows: csvRows.map(row => [...row, '', '', '', '', '', '']).concat(rankingCsv.map(row => ['Veículos por custo total', '', '', row[0], row[1], row[2], row[3], row[4], row[5]])),
+            headers: ['Seção', 'Indicador', 'Valor', 'Placa', 'Situação cadastral', 'Situação operacional', 'Custo manutenção', 'Custo combustível', 'Custo total', 'Data gasto', 'Tipo gasto', 'Descrição gasto', 'Quantidade', 'Valor unitário gasto', 'Total gasto', 'Fornecedor', 'Responsável pelo gasto', 'Origem do gasto', 'Observação do gasto'],
+            rows: csvRows.map(row => [...row, '', '', '', '', '', '', '', '', '', '', '', '', '', '', '']).concat(
+              rankingCsv.map(row => ['Veículos por custo total', '', '', row[0], row[1], row[2], row[3], row[4], row[5], '', '', '', '', '', '', '', '', '', '']),
+              r.gastosExternos.rows.map(g => ['Detalhes de gastos externos', '', '', '', '', '', '', '', '', g.data, g.tipo, g.descricao, g.quantidade, g.valorUnitario, g.valorTotal,
+                g.fornecedor || (g.retiradaEstoque ? 'Estoque interno' : ''), g.responsavel, g.retiradaEstoque ? 'Retirada do estoque' : 'Compra externa', g.observacao || ''])
+            ),
           },
         };
       });
