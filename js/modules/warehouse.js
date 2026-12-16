@@ -569,17 +569,13 @@ const WarehouseScreens = (function () {
 
   function external(main, params, ctx) {
     main.innerHTML = `
-      ${pageHeader('Peças externas', 'Peças utilizadas em veículos que não estavam disponíveis no almoxarifado. Não alteram o saldo do estoque.')}
-      <nav class="section-tabs" aria-label="Peças externas">
-        <button type="button" class="btn btn-ghost active" data-external-tab="register" aria-selected="true">Cadastrar peça</button>
-        <button type="button" class="btn btn-ghost" data-external-tab="search" aria-selected="false">Pesquisar peças</button>
-      </nav>
-      <section class="card" data-external-panel="register">
-        <h2>Registrar peça externa</h2>
+      ${pageHeader('Peças externas', 'Cadastre peças que não estavam disponíveis no almoxarifado e pesquise os registros na mesma tela. Peças externas não alteram o saldo do estoque.')}
+      <section class="card" aria-labelledby="external-register-title">
+        <h2 id="external-register-title">Cadastrar peça</h2>
         <div id="external-form-slot"></div>
       </section>
-      <section class="card" data-external-panel="search" hidden>
-        <h2>Pesquisar peças externas</h2>
+      <section class="card" aria-labelledby="external-search-title">
+        <h2 id="external-search-title">Pesquisar peças</h2>
         <div class="filter-bar">
           <label class="field">Pesquisar por peça, placa, manutenção ou responsável
             <input type="search" id="external-search" placeholder="Digite a descrição, placa, código da manutenção ou responsável" autocomplete="off">
@@ -590,24 +586,15 @@ const WarehouseScreens = (function () {
         </div>
         <div id="external-list"></div>
       </section>`;
-    const registerTab = main.querySelector('[data-external-tab="register"]');
-    const searchTab = main.querySelector('[data-external-tab="search"]');
-    const registerPanel = main.querySelector('[data-external-panel="register"]');
-    const searchPanel = main.querySelector('[data-external-panel="search"]');
-    const switchTab = name => {
-      const registering = name === 'register';
-      registerPanel.hidden = !registering;
-      searchPanel.hidden = registering;
-      registerTab.classList.toggle('active', registering);
-      searchTab.classList.toggle('active', !registering);
-      registerTab.setAttribute('aria-selected', String(registering));
-      searchTab.setAttribute('aria-selected', String(!registering));
-    };
-    registerTab.addEventListener('click', () => switchTab('register'));
-    searchTab.addEventListener('click', () => switchTab('search'));
 
-    main.querySelector('#external-form-slot').innerHTML = externalFormHtml(ctx.state);
-    bindExternalForm(main.querySelector('[data-form="external"]'), ctx, {}, () => ctx.refresh());
+    const slot = main.querySelector('#external-form-slot');
+    const renderNewForm = () => {
+      slot.innerHTML = externalFormHtml(ctx.state);
+      bindExternalForm(slot.querySelector('[data-form="external"]'), ctx, {}, () => {
+        renderNewForm();
+        renderExternalList();
+      });
+    };
 
     const renderExternalList = () => {
       const podeExcluir = Boolean(ctx.user && ctx.user.permissoes.includes('admin'));
@@ -642,22 +629,21 @@ const WarehouseScreens = (function () {
         rows, 'Nenhuma peça externa corresponde à pesquisa ou ao período selecionado.',
       );
     };
-    const showEditForm = record => {
-      switchTab('register');
-      const slot = main.querySelector('#external-form-slot');
-      slot.innerHTML = externalFormHtml(ctx.state, { record });
-      bindExternalForm(slot.querySelector('[data-form="external"]'), ctx, { record }, () => {
-        slot.innerHTML = externalFormHtml(ctx.state);
-        bindExternalForm(slot.querySelector('[data-form="external"]'), ctx, {}, () => ctx.refresh());
-        renderExternalList();
-      });
-    };
+
+    renderNewForm();
     main.querySelector('#external-list').addEventListener('click', event => {
       const editButton = event.target.closest('[data-edit-external]');
       const deleteButton = event.target.closest('[data-delete-external]');
       if (editButton) {
         const record = ctx.state.pecasExternas.find(item => item.id === editButton.dataset.editExternal);
-        if (record) showEditForm(record);
+        if (record) {
+          slot.innerHTML = externalFormHtml(ctx.state, { record });
+          bindExternalForm(slot.querySelector('[data-form="external"]'), ctx, { record }, () => {
+            renderNewForm();
+            renderExternalList();
+          });
+          slot.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
         return;
       }
       if (deleteButton) {
