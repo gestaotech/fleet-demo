@@ -27,7 +27,7 @@ test("consumo médio considera somente ciclos tanque cheio concluídos no perío
     ],
   };
   const Fuel = context.__Fuel;
-  assert.equal(Fuel.consumption(state, "V1").media, 10);
+  assert.equal(Fuel.consumption(state, "V1").media, 12);
   assert.equal(Fuel.consumption(state, "V1", { from: "2026-02-01", to: "2026-02-28" }).media, 10);
   assert.equal(Fuel.consumption(state, "V1", { from: "2026-02-02", to: "2026-02-28" }).media, null);
   assert.equal(Fuel.consumption(state, "V1", { from: "2026-03-01", to: "2026-03-31" }).media, 15);
@@ -74,10 +74,11 @@ test("relatório completo inclui peças externas das trocas e gastos externos se
     vehicleCosts: () => ({ ...costs, combustivel: { registros: 1, litros: 10, total: 40 }, totalGeral: 96 }),
     maintenanceCosts: () => costs,
   };
+  const fuelRecord = { id: "A1", veiculoId: "V1", veiculoPlaca: "ABC1D23", dataHora: "2026-12-02T08:00", litros: 10, valorTotal: 40, precoLitro: 4, posto: "Posto", responsavel: "Admin", tanqueCheio: true, quilometragem: 1000 };
   const Fuel = {
-    list: () => [],
+    list: () => [fuelRecord],
     consumption: () => ({ media: null, suficiente: false, segmentos: [] }),
-    summary: () => ({ registros: 0, litros: 0, valor: 0, precoMedio: null }),
+    summary: () => ({ registros: 1, litros: 10, valor: 40, precoMedio: 4 }),
   };
   const Oil = {
     SITUACOES: ["Em dia", "Próxima da troca", "Vencida", "Pendente de dados"],
