@@ -177,7 +177,7 @@ const Fuel = (function () {
    * Consumo médio pelo método de tanque cheio.
    * Retorna media (km/l) apenas quando existe ao menos um intervalo válido entre tanques cheios.
    */
-  function consumption(state, veiculoId) {
+  function consumption(state, veiculoId, period = {}) {
     const registros = recordsOf(state, veiculoId);
     const tanques = registros.filter(r => r.tanqueCheio === true && Number.isInteger(r.quilometragem));
     const segmentos = [];
@@ -188,6 +188,9 @@ const Fuel = (function () {
     for (let i = 1; i < tanques.length; i += 1) {
       const anterior = tanques[i - 1];
       const atual = tanques[i];
+      /* O segmento pertence ao período em que o abastecimento de tanque cheio foi concluído.
+       * O abastecimento cheio anterior permanece como referência para medir a distância e os litros. */
+      if (!Utils.inPeriod(atual.dataHora, period.from, period.to)) continue;
       const distancia = atual.quilometragem - anterior.quilometragem;
       const posAnterior = registros.indexOf(anterior);
       const posAtual = registros.indexOf(atual);
