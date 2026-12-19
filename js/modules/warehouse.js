@@ -392,8 +392,8 @@ const WarehouseScreens = (function () {
       ${pageHeader('Registrar entrada de peça', 'Registre uma ou mais peças no mesmo recebimento. Cada entrada aumenta o saldo e fica no histórico da peça.')}
       <form class="card form-grid" id="entry-form" novalidate>
         <div class="form-errors full" id="form-errors" role="alert"></div>
+        <div class="full entry-add-action"><button class="btn btn-ghost" type="button" id="add-entry-item" aria-controls="entry-items">+ Adicionar outra peça</button></div>
         <div class="full form-grid" id="entry-items"></div>
-        <div class="full"><button class="btn btn-ghost" type="button" id="add-entry-item">+ Adicionar outra peça</button></div>
         <label class="field">Data de entrada<input name="data" type="date" required value="${Utils.todayIso()}"></label>
         <label class="field">Responsável pelo recebimento<input name="responsavel" required></label>
         <label class="field full">Observação<input name="observacao" placeholder="Opcional: nota fiscal, fornecedor…"></label>
@@ -417,10 +417,9 @@ const WarehouseScreens = (function () {
         row.querySelector('[data-entry-number]').textContent = index + 1;
         row.querySelector('[data-remove-entry]').disabled = rows.length === 1;
       });
-      submit.textContent = rows.length === 1 ? 'Registrar entrada' : `Registrar ${rows.length} entradas`;
     }
 
-    function addRow(focus = false) {
+    function addRow() {
       const wrapper = document.createElement('div');
       wrapper.innerHTML = entryPartRowHtml(ctx.state, nextIndex++);
       const row = wrapper.firstElementChild;
@@ -439,10 +438,10 @@ const WarehouseScreens = (function () {
         updateRows();
       });
       updateRows();
-      if (focus) row.querySelector('input[data-search-for]').focus();
     }
 
-    add.addEventListener('click', () => { if (!pending && !sending) addRow(true); });
+    // Não mova o foco nem role a página ao acrescentar uma peça.
+    add.addEventListener('click', () => { if (!pending && !sending) addRow(); });
     addRow();
 
     form.addEventListener('submit', async event => {
