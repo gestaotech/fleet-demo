@@ -376,15 +376,25 @@ const WarehouseScreens = (function () {
     }
   }
 
+  function entryPartRowHtml(state, index) {
+    return `
+      <fieldset class="card form-grid full entry-item-row">
+        <legend>Peça <span data-entry-number></span></legend>
+        <label class="field full">Peça (digite código ou descrição)${UI.searchField('part', state, { id: `entry-peca-${index}`, name: `entryPeca_${index}`, placeholder: 'Ex.: FLT-1001 ou filtro', required: true })}</label>
+        <label class="field">Quantidade recebida<input name="quantidade" type="number" min="1" step="1" inputmode="numeric" required></label>
+        <label class="field">Valor unitário desta entrada (R$)<input name="valorUnitario" inputmode="decimal" required placeholder="0,00"></label>
+        <div class="form-actions full"><button class="btn btn-ghost btn-small" type="button" data-remove-entry>Remover peça</button></div>
+      </fieldset>`;
+  }
+
   function entryForm(main, params, ctx) {
     main.innerHTML = `
-      ${pageHeader('Registrar entrada de peça', 'Cada entrada aumenta o saldo e fica registrada no histórico da peça.')}
+      ${pageHeader('Registrar entrada de peça', 'Registre uma ou mais peças no mesmo recebimento. Cada entrada aumenta o saldo e fica no histórico da peça.')}
       <form class="card form-grid" id="entry-form" novalidate>
-        <div class="form-errors full" id="form-errors"></div>
-        <label class="field full">Peça (digite código ou descrição)${UI.searchField('part', ctx.state, { id: 'entry-peca', name: 'pecaId', placeholder: 'Ex.: FLT-1001 ou filtro', required: true })}</label>
-        <label class="field">Quantidade recebida<input name="quantidade" type="number" min="1" step="1" inputmode="numeric" required></label>
+        <div class="form-errors full" id="form-errors" role="alert"></div>
+        <div class="full form-grid" id="entry-items"></div>
+        <div class="full"><button class="btn btn-ghost" type="button" id="add-entry-item">+ Adicionar outra peça</button></div>
         <label class="field">Data de entrada<input name="data" type="date" required value="${Utils.todayIso()}"></label>
-        <label class="field">Valor unitário desta entrada (R$)<input name="valorUnitario" inputmode="decimal" required placeholder="0,00"></label>
         <label class="field">Responsável pelo recebimento<input name="responsavel" required></label>
         <label class="field full">Observação<input name="observacao" placeholder="Opcional: nota fiscal, fornecedor…"></label>
         <div class="form-actions full">
@@ -393,27 +403,91 @@ const WarehouseScreens = (function () {
         </div>
       </form>`;
     const form = main.querySelector('#entry-form');
-    const select = form.querySelector('[name="pecaId"]');
-    const price = form.querySelector('[name="valorUnitario"]');
-    select.addEventListener('change', () => {
-      const part = Warehouse.findPart(ctx.state, select.value);
-      if (part && !price.value) price.value = moneyInput(part.valorUnitario);
-    });
-    const syncSearch = UI.bindSearchFields(form, ctx.state);
+    const items = form.querySelector('#entry-items');
+    const add = form.querySelector('#add-entry-item');
+    const submit = form.querySelector('button[type="submit"]');
+    const errors = form.querySelector('#form-errors');
+    let nextIndex = 0;
+    let sending = false;
+    let pending = null;
 
-    form.addEventListener('submit', event => {
+    function updateRows() {
+      const rows = [...items.querySelectorAll('.entry-item-row')];
+      rows.forEach((row, index) => {
+        row.querySelector('[data-entry-number]').textContent = index + 1;
+        row.querySelector('[data-remove-entry]').disabled = rows.length === 1;
+      });
+      submit.textContent = rows.length === 1 ? 'Registrar entrada' : `Registrar ${rows.length} entradas`;
+    }
+
+    function addRow(focus = false) {
+      const wrapper = document.createElement('div');
+      wrapper.innerHTML = entryPartRowHtml(ctx.state, nextIndex++);
+      const row = wrapper.firstElementChild;
+      items.appendChild(row);
+      const select = row.querySelector('input[type="hidden"]');
+      const price = row.querySelector('[name="valorUnitario"]');
+      select.addEventListener('change', () => {
+        const part = Warehouse.findPart(ctx.state, select.value);
+        // Ao trocar a peça, não reutilize por engano o preço da peça anterior.
+        price.value = part ? moneyInput(part.valorUnitario) : '';
+      });
+      row._syncSearch = UI.bindSearchFields(row, ctx.state);
+      row.querySelector('[data-remove-entry]').addEventListener('click', () => {
+        if (pending || sending || items.children.length <= 1) return;
+        row.remove();
+        updateRows();
+      });
+      updateRows();
+      if (focus) row.querySelector('input[data-search-for]').focus();
+    }
+
+    add.addEventListener('click', () => { if (!pending && !sending) addRow(true); });
+    addRow();
+
+    form.addEventListener('submit', async event => {
       event.preventDefault();
-      syncSearch();
-      const result = Warehouse.addEntry(ctx.state, readForm(event.currentTarget));
-      if (!result.ok) {
-        UI.showErrors(main.querySelector('#form-errors'), result.errors);
+      if (sending) return;
+      // Uma nova tentativa de salvar usa as mesmas movimentações, sem duplicá-las.
+      if (!pending) {
+        const data = readForm(form);
+        const result = Warehouse.addEntries(ctx.state, {
+          data: data.data,
+          responsavel: data.responsavel,
+          observacao: data.observacao,
+          itens: [...items.querySelectorAll('.entry-item-row')].map(row => {
+            row._syncSearch();
+            return {
+              pecaId: row.querySelector('input[type="hidden"]').value,
+              quantidade: row.querySelector('[name="quantidade"]').value,
+              valorUnitario: row.querySelector('[name="valorUnitario"]').value,
+            };
+          }),
+        });
+        if (!result.ok) {
+          UI.showErrors(errors, result.errors);
+          return;
+        }
+        pending = result.value;
+        // O lote já foi preparado no estado local. Não permita editá-lo ou recriá-lo.
+        form.querySelectorAll('input, button:not([type="submit"])').forEach(control => { control.disabled = true; });
+      }
+      errors.innerHTML = '';
+      sending = true;
+      submit.disabled = true;
+      submit.textContent = 'Registrando…';
+      let ok = false;
+      try { ok = await ctx.save(); }
+      catch (error) { /* O lote continua pendente; a tentativa seguinte não cria novos registros. */ }
+      if (!ok) {
+        sending = false;
+        submit.disabled = false;
+        submit.textContent = 'Tentar salvar novamente';
+        UI.showErrors(errors, ['Não foi possível confirmar o recebimento. Tente salvar o mesmo lote novamente. Em caso de conflito, siga o aviso do sistema.']);
         return;
       }
-      ctx.save().then(ok => {
-        if (!ok) return;
-        ctx.toast('Entrada registrada e saldo atualizado.');
-        ctx.go('#/almoxarifado/estoque');
-      });
+      ctx.toast(pending.length === 1 ? 'Entrada registrada e saldo atualizado.' : `${pending.length} entradas registradas e saldos atualizados.`);
+      if (form.isConnected) ctx.go('#/almoxarifado/estoque');
     });
   }
 

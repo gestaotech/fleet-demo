@@ -206,6 +206,34 @@ const Warehouse = (function () {
     return { ok: true, value: movement };
   }
 
+  /* Valida o lote completo antes de registrar qualquer movimentação. */
+  function addEntries(state, data) {
+    const items = Array.isArray(data.itens) ? data.itens : [];
+    if (!items.length) return { ok: false, errors: ['Adicione ao menos uma peça à entrada.'] };
+    const errors = [];
+    const prepared = items.map((item, index) => {
+      const checked = validateEntry(state, { ...item, data: data.data, responsavel: data.responsavel, observacao: data.observacao });
+      errors.push(...checked.errors.map(error => `Peça ${index + 1}: ${error}`));
+      return checked.value;
+    });
+    if (errors.length) return { ok: false, errors };
+    const movements = prepared.map(({ part, quantidade, valorUnitario, responsavel, observacao }) => ({
+      // IDs independentes permitem conciliar entradas de usuários simultâneos sem colisões.
+      id: `MOV-${crypto.randomUUID()}`,
+      tipo: 'Entrada',
+      pecaId: part.id,
+      quantidade,
+      valorUnitario,
+      data: data.data,
+      veiculoId: null,
+      manutencaoId: null,
+      responsavel,
+      observacao,
+    }));
+    state.movimentacoes.push(...movements);
+    return { ok: true, value: movements };
+  }
+
   function validateWithdrawal(state, data) {
     const errors = [];
     const part = findPart(state, data.pecaId);
@@ -505,7 +533,7 @@ const Warehouse = (function () {
 
   return {
     findPart, balance, isLowStock, inventory, filterInventory,
-    validatePart, createPart, updatePart, deletePart, addEntry, validateAdjustment, addAdjustment,
+    validatePart, createPart, updatePart, deletePart, addEntry, addEntries, validateAdjustment, addAdjustment,
     validateWithdrawal, registerWithdrawal, registerWithdrawals, registerSpendingWithdrawal, listTools, createTool, loanTool, returnTool, registerExternalPart, updateExternalPart, deleteExternalPart,
     movementsOf, withdrawals, deleteWithdrawal, externalParts,
   };
