@@ -22,7 +22,8 @@ const Api = (function () {
     controleAtivo = {
       elemento: controle,
       disabledOriginal: controle.disabled,
-      textoOriginal: 'value' in controle ? controle.value : controle.textContent,
+      // BUTTON também possui a propriedade value, mas ela não é o rótulo visível.
+      textoOriginal: controle.tagName === 'INPUT' ? controle.value : controle.textContent,
       ariaBusyOriginal: controle.getAttribute('aria-busy'),
     };
     controle.disabled = true;
@@ -60,6 +61,9 @@ const Api = (function () {
       return;
     }
     if (!controle || controle.disabled || controle.type === 'submit') return;
+    // Inclusões/remoções locais de linhas não enviam dados à API.
+    // Preserve o texto, as dimensões e o foco; o bloqueio de gravações acima continua válido.
+    if (controle.hasAttribute('data-local-action')) return;
     iniciarAcao(controle);
     queueMicrotask(() => { if (!requisicaoDeGravacao) liberarAcao(); });
   }, true);

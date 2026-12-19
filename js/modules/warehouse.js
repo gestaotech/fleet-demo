@@ -383,7 +383,7 @@ const WarehouseScreens = (function () {
         <label class="field full">Peça (digite código ou descrição)${UI.searchField('part', state, { id: `entry-peca-${index}`, name: `entryPeca_${index}`, placeholder: 'Ex.: FLT-1001 ou filtro', required: true })}</label>
         <label class="field">Quantidade recebida<input name="quantidade" type="number" min="1" step="1" inputmode="numeric" required></label>
         <label class="field">Valor unitário desta entrada (R$)<input name="valorUnitario" inputmode="decimal" required placeholder="0,00"></label>
-        <div class="form-actions full"><button class="btn btn-ghost btn-small" type="button" data-remove-entry>Remover peça</button></div>
+        <div class="form-actions full"><button class="btn btn-ghost btn-small" type="button" data-remove-entry data-local-action>Remover peça</button></div>
       </fieldset>`;
   }
 
@@ -392,7 +392,7 @@ const WarehouseScreens = (function () {
       ${pageHeader('Registrar entrada de peça', 'Registre uma ou mais peças no mesmo recebimento. Cada entrada aumenta o saldo e fica no histórico da peça.')}
       <form class="card form-grid" id="entry-form" novalidate>
         <div class="form-errors full" id="form-errors" role="alert"></div>
-        <div class="full entry-add-action"><button class="btn btn-ghost" type="button" id="add-entry-item" aria-controls="entry-items">+ Adicionar outra peça</button></div>
+        <div class="full entry-add-action"><button class="btn btn-ghost" type="button" id="add-entry-item" aria-controls="entry-items" data-local-action>+ Adicionar outra peça</button></div>
         <div class="full form-grid" id="entry-items"></div>
         <label class="field">Data de entrada<input name="data" type="date" required value="${Utils.todayIso()}"></label>
         <label class="field">Responsável pelo recebimento<input name="responsavel" required></label>
