@@ -285,8 +285,129 @@ const WarehouseScreens = (function () {
     renderTable();
   }
 
+  function partFieldsHtml(current, editing) {
+    return `
+        <label class="field full">Descrição<input name="descricao" required value="${esc(current.descricao)}"></label>
+        <label class="field">Categoria<select name="categoria" required>${Object.entries(PartsCatalog.categories).map(([key, label]) => option(key, label, key === (editing ? PartsCatalog.categoryFor(current) : 'DIV'))).join('')}</select></label>
+        ${editing ? `<label class="field">Código da peça<input name="codigo" readonly value="${esc(current.codigo)}"></label>` : '<input type="hidden" name="codigoAutomatico" value="true"><label class="field">Código da peça<input data-part-code-preview readonly value="Gerado ao salvar"><span class="hint">A numeração definitiva é atribuída pelo servidor.</span></label>'}
+        <label class="field full">Código original do fabricante (opcional)<input name="codigoFabricante" maxlength="100" value="${esc(current.codigoFabricante || '')}" placeholder="Referência do fabricante"></label>
+        <div data-part-duplicate-warning class="full hint" role="status"></div>
+        <label class="field full">Palavras-chave para pesquisa<input name="palavrasChave" maxlength="300" value="${esc(current.palavrasChave || '')}" placeholder="Ex.: filtro, óleo, motor, caminhão"><span class="hint">Separe por vírgulas. Use termos alternativos para localizar esta peça nas pesquisas.</span></label>
+        <label class="field">Valor unitário (R$)<input name="valorUnitario" inputmode="decimal" required value="${esc(moneyInput(current.valorUnitario))}" placeholder="0,00"></label>
+        <label class="field">Estoque mínimo (alerta)<input name="estoqueMinimo" type="number" min="0" step="1" inputmode="numeric" required value="${esc(current.estoqueMinimo)}"></label>
+        <label class="field">Data de entrada no cadastro<input name="dataEntrada" type="date" required value="${esc(current.dataEntrada)}"></label>
+        ${editing ? '' : `<label class="field">Quantidade inicial em estoque<input name="quantidadeInicial" type="number" min="0" step="1" inputmode="numeric" value="0"></label>`}
+        <label class="field full">Observação<textarea name="observacao" rows="2" placeholder="Opcional: fornecedor, aplicação, condições do cadastro">${esc(current.observacao || '')}</textarea></label>`;
+  }
+
+  function newPartsForm(main, ctx) {
+    main.innerHTML = `
+      ${pageHeader('Nova peça', 'Cadastre uma ou mais peças de estoque. Cada peça terá seu próprio código, dados e saldo inicial.')}
+      <form class="card form-grid" id="part-batch-form" novalidate>
+        <div class="form-errors full" id="form-errors" role="alert"></div>
+        <div class="full entry-add-action"><button class="btn btn-ghost" type="button" id="add-part-item" aria-controls="part-items" data-local-action>+ Adicionar outra peça</button></div>
+        <div class="full form-grid" id="part-items"></div>
+        <div class="form-actions full">
+          <a class="btn btn-ghost" href="#/almoxarifado/estoque">Cancelar</a>
+          <button class="btn btn-primary" type="submit">Cadastrar peças</button>
+        </div>
+      </form>`;
+    const form = main.querySelector('#part-batch-form');
+    const items = form.querySelector('#part-items');
+    const add = form.querySelector('#add-part-item');
+    const submit = form.querySelector('button[type="submit"]');
+    const errors = form.querySelector('#form-errors');
+    let pending = null, saving = false;
+    const rows = () => [...items.querySelectorAll('.part-item-row')];
+
+    function readRow(row) {
+      return Object.fromEntries([...row.querySelectorAll('input[name], select[name], textarea[name]')].map(el => [el.name, el.value]));
+    }
+
+    function updateRows() {
+      const all = rows();
+      const drafts = all.map((row, index) => ({ ...readRow(row), id: `draft-${index}` }));
+      const reserved = ctx.state.pecas.slice();
+      all.forEach((row, index) => {
+        const draft = drafts[index];
+        row.querySelector('[data-part-number]').textContent = index + 1;
+        row.querySelector('[data-remove-part]').disabled = all.length === 1;
+        const code = PartsCatalog.nextCode(draft.categoria, reserved);
+        reserved.push({ codigo: code });
+        row.querySelector('[data-part-code-preview]').value = code + ' (previsão)';
+        const candidates = PartsCatalog.duplicates(ctx.state.pecas.concat(drafts), draft, draft.id);
+        row.querySelector('[data-part-duplicate-warning]').textContent = candidates.length
+          ? 'Possível cadastro duplicado: ' + candidates.slice(0, 5).map(p => p.codigo ? p.codigo + ' – ' + p.descricao : 'Peça ' + (drafts.indexOf(p) + 1) + ' – ' + p.descricao).join('; ') + '. Confira antes de cadastrar.'
+          : '';
+      });
+    }
+
+    function addRow() {
+      const current = { descricao: '', palavrasChave: '', valorUnitario: '', estoqueMinimo: 0, dataEntrada: Utils.todayIso() };
+      const wrapper = document.createElement('div');
+      wrapper.innerHTML = `
+        <fieldset class="card form-grid full part-item-row">
+          <legend>Peça <span data-part-number></span></legend>
+          ${partFieldsHtml(current, false)}
+          <div class="form-actions full"><button type="button" class="btn btn-ghost btn-small" data-remove-part data-local-action>Remover peça</button></div>
+        </fieldset>`;
+      const row = wrapper.firstElementChild;
+      items.appendChild(row);
+      const desc = row.querySelector('[name="descricao"]');
+      const category = row.querySelector('[name="categoria"]');
+      const keywords = row.querySelector('[name="palavrasChave"]');
+      const manufacturer = row.querySelector('[name="codigoFabricante"]');
+      let categoryEdited = false, keywordsEdited = false;
+      desc.addEventListener('input', () => {
+        if (!categoryEdited) category.value = PartsCatalog.suggestCategory(desc.value);
+        if (!keywordsEdited) keywords.value = PartsCatalog.keywords(desc.value);
+        updateRows();
+      });
+      category.addEventListener('change', () => { categoryEdited = true; updateRows(); });
+      keywords.addEventListener('input', () => { keywordsEdited = true; });
+      manufacturer.addEventListener('input', updateRows);
+      row.querySelector('[data-remove-part]').addEventListener('click', () => {
+        if (pending || saving || rows().length <= 1) return;
+        row.remove();
+        updateRows();
+      });
+      updateRows();
+    }
+
+    add.addEventListener('click', () => { if (!pending && !saving) addRow(); });
+    addRow();
+
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (saving) return;
+      if (!pending) {
+        const result = Warehouse.createParts(ctx.state, rows().map(readRow));
+        if (!result.ok) { UI.showErrors(errors, result.errors); return; }
+        pending = result.value;
+        form.querySelectorAll('input, select, textarea, button:not([type="submit"])').forEach(el => { el.disabled = true; });
+      }
+      errors.innerHTML = '';
+      saving = true;
+      submit.disabled = true;
+      submit.textContent = 'Cadastrando…';
+      let ok = false;
+      try { ok = await ctx.save(); } catch (error) { /* O lote segue pendente para reenvio sem duplicação. */ }
+      if (!ok) {
+        saving = false;
+        submit.disabled = false;
+        submit.textContent = 'Tentar salvar novamente';
+        UI.showErrors(errors, ['Não foi possível confirmar o cadastro. Tente salvar o mesmo lote novamente. Em caso de conflito, siga o aviso do sistema.']);
+        return;
+      }
+      const confirmed = pending.map(p => Warehouse.findPart(ctx.state, p.id)?.codigo || p.codigo);
+      ctx.toast(confirmed.length === 1 ? 'Peça cadastrada: ' + confirmed[0] : confirmed.length + ' peças cadastradas.');
+      if (form.isConnected) ctx.go('#/almoxarifado/estoque');
+    });
+  }
+
   function partForm(main, params, ctx) {
-    const editing = params.id ? Warehouse.findPart(ctx.state, params.id) : null;
+    if (!params.id) return newPartsForm(main, ctx);
+    const editing = Warehouse.findPart(ctx.state, params.id);
     if (params.id && !editing) {
       main.innerHTML = `${pageHeader('Peça não encontrada')}<p><a class="link" href="#/almoxarifado/estoque">Voltar ao estoque</a></p>`;
       return;
@@ -308,17 +429,7 @@ const WarehouseScreens = (function () {
         : 'Cadastre a peça e, se houver, a quantidade já existente no estoque.')}
       <form class="card form-grid" id="part-form" novalidate>
         <div class="form-errors full" id="form-errors"></div>
-        <label class="field full">Descrição<input name="descricao" required value="${esc(current.descricao)}"></label>
-        <label class="field">Categoria<select name="categoria" required>${Object.entries(PartsCatalog.categories).map(([key, label]) => option(key, label, key === (editing ? PartsCatalog.categoryFor(current) : 'DIV'))).join('')}</select></label>
-        ${editing ? `<label class="field">Código da peça<input name="codigo" readonly value="${esc(current.codigo)}"></label>` : '<input type="hidden" name="codigoAutomatico" value="true"><label class="field">Código da peça<input id="part-code-preview" readonly value="Gerado ao salvar"><span class="hint">A numeração definitiva é atribuída pelo servidor.</span></label>'}
-        <label class="field full">Código original do fabricante (opcional)<input name="codigoFabricante" maxlength="100" value="${esc(current.codigoFabricante || '')}" placeholder="Referência do fabricante"></label>
-        <div id="part-duplicate-warning" class="full hint" role="status"></div>
-        <label class="field full">Palavras-chave para pesquisa<input name="palavrasChave" maxlength="300" value="${esc(current.palavrasChave || '')}" placeholder="Ex.: filtro, óleo, motor, caminhão"><span class="hint">Separe por vírgulas. Use termos alternativos para localizar esta peça nas pesquisas.</span></label>
-        <label class="field">Valor unitário (R$)<input name="valorUnitario" inputmode="decimal" required value="${esc(moneyInput(current.valorUnitario))}" placeholder="0,00"></label>
-        <label class="field">Estoque mínimo (alerta)<input name="estoqueMinimo" type="number" min="0" step="1" inputmode="numeric" required value="${esc(current.estoqueMinimo)}"></label>
-        <label class="field">Data de entrada no cadastro<input name="dataEntrada" type="date" required value="${esc(current.dataEntrada)}"></label>
-        ${editing ? '' : `<label class="field">Quantidade inicial em estoque<input name="quantidadeInicial" type="number" min="0" step="1" inputmode="numeric" value="0"></label>`}
-        <label class="field full">Observação<textarea name="observacao" rows="2" placeholder="Opcional: fornecedor, aplicação, condições do cadastro">${esc(current.observacao || '')}</textarea></label>
+        ${partFieldsHtml(current, editing)}
         ${ajusteHtml}
         <div class="form-actions full">
           ${editing ? '<button class="btn btn-danger" type="button" id="part-delete">Excluir peça</button>' : ''}
@@ -332,10 +443,9 @@ const WarehouseScreens = (function () {
     const category = form.querySelector('[name="categoria"]');
     const keywords = form.querySelector('[name="palavrasChave"]');
     const manufacturer = form.querySelector('[name="codigoFabricante"]');
-    const warning = form.querySelector('#part-duplicate-warning');
-    const preview = form.querySelector('#part-code-preview');
+    const warning = form.querySelector('[data-part-duplicate-warning]');
+    const preview = form.querySelector('[data-part-code-preview]');
     let categoryEdited = Boolean(editing), keywordsEdited = Boolean(editing);
-    let pendingPart = null, savingPart = false;
     function updateSuggestion() {
       if (!categoryEdited) category.value = PartsCatalog.suggestCategory(desc.value);
       if (!keywordsEdited) keywords.value = PartsCatalog.keywords(desc.value);
@@ -349,27 +459,8 @@ const WarehouseScreens = (function () {
     manufacturer.addEventListener('input', updateSuggestion);
     updateSuggestion();
 
-    async function saveNewPart() {
-      if (savingPart) return;
-      savingPart = true;
-      const button = form.querySelector('button[type="submit"]');
-      button.disabled = true;
-      try {
-        const ok = await ctx.save();
-        if (!ok) return;
-        const confirmed = Warehouse.findPart(ctx.state, pendingPart.id);
-        ctx.toast('Peça cadastrada: ' + (confirmed?.codigo || pendingPart.codigo));
-        ctx.go('#/almoxarifado/estoque');
-      } finally {
-        savingPart = false;
-        button.disabled = false;
-      }
-    }
-
     form.addEventListener('submit', async event => {
       event.preventDefault();
-      if (savingPart) return;
-      if (pendingPart) { await saveNewPart(); return; }
       const data = readForm(event.currentTarget);
       const novaQuantidade = Utils.parseQuantidade(data.novaQuantidade);
       const ajustar = podeAjustar && Boolean(editing) && data.novaQuantidade !== '' && novaQuantidade !== Warehouse.balance(ctx.state, editing.id);
@@ -391,15 +482,9 @@ const WarehouseScreens = (function () {
           return;
         }
       }
-      const result = editing ? Warehouse.updatePart(ctx.state, editing.id, data) : Warehouse.createPart(ctx.state, data);
+      const result = Warehouse.updatePart(ctx.state, editing.id, data);
       if (!result.ok) {
         UI.showErrors(main.querySelector('#form-errors'), result.errors);
-        return;
-      }
-      if (!editing) {
-        pendingPart = result.value;
-        form.querySelectorAll('input, select, textarea').forEach(el => { el.disabled = true; });
-        await saveNewPart();
         return;
       }
       if (ajustar) {

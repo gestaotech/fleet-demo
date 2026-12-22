@@ -131,11 +131,11 @@ ul, ol { margin: 0 0 10px; padding-left: 20px; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; }
 .form-grid .full { grid-column: 1 / -1; }
 /* Entrada em lote: mantenha a largura da tela e o botão estáveis ao incluir linhas. */
-:root:has(#entry-form) { scrollbar-gutter: stable; }
-#entry-form .entry-add-action { display: flex; justify-content: flex-start; min-width: 0; }
-#entry-form #add-entry-item { flex: 0 0 auto; width: max-content; max-width: 100%; min-height: 42px; white-space: nowrap; }
-#entry-items { grid-template-columns: minmax(0, 1fr); min-width: 0; }
-#entry-items .entry-item-row { width: 100%; min-width: 0; margin: 0; }
+:root:has(#entry-form), :root:has(#part-batch-form) { scrollbar-gutter: stable; }
+#entry-form .entry-add-action, #part-batch-form .entry-add-action { display: flex; justify-content: flex-start; min-width: 0; }
+#entry-form #add-entry-item, #part-batch-form #add-part-item { flex: 0 0 auto; width: max-content; max-width: 100%; min-height: 42px; white-space: nowrap; }
+#entry-items, #part-items { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+#entry-items .entry-item-row, #part-items .part-item-row { width: 100%; min-width: 0; margin: 0; }
 .field { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 0.9rem; color: var(--gray-700); }
 .field > span { font-weight: 600; }
 .field strong { color: var(--gray-900); font-weight: 600; }

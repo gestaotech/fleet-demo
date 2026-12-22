@@ -116,6 +116,26 @@ const Warehouse = (function () {
     return { ok: true, value: part };
   }
 
+  /* Cadastro em lote: os itens são validados e preparados em listas isoladas.
+   * Só alteramos o estado de trabalho quando todas as peças forem válidas.
+   * Os códigos definitivos continuam sendo atribuídos pelo servidor na gravação.
+   */
+  function createParts(state, items) {
+    if (!Array.isArray(items) || !items.length) return { ok: false, errors: ['Adicione ao menos uma peça.'] };
+    const staged = { ...state, pecas: state.pecas.slice(), movimentacoes: state.movimentacoes.slice() };
+    const created = [];
+    const errors = [];
+    items.forEach((item, index) => {
+      const result = createPart(staged, { ...item, codigoAutomatico: true });
+      if (result.ok) created.push(result.value);
+      else errors.push(...result.errors.map(error => `Peça ${index + 1}: ${error}`));
+    });
+    if (errors.length) return { ok: false, errors };
+    state.pecas.push(...created);
+    state.movimentacoes.push(...staged.movimentacoes.slice(state.movimentacoes.length));
+    return { ok: true, value: created };
+  }
+
   /* Alterar cadastro não altera movimentações nem valores já registrados. */
   function updatePart(state, id, data) {
     const part = findPart(state, id);
@@ -540,7 +560,7 @@ const Warehouse = (function () {
 
   return {
     findPart, balance, isLowStock, inventory, filterInventory,
-    validatePart, createPart, updatePart, deletePart, addEntry, addEntries, validateAdjustment, addAdjustment,
+    validatePart, createPart, createParts, updatePart, deletePart, addEntry, addEntries, validateAdjustment, addAdjustment,
     validateWithdrawal, registerWithdrawal, registerWithdrawals, registerSpendingWithdrawal, listTools, createTool, loanTool, returnTool, registerExternalPart, updateExternalPart, deleteExternalPart,
     movementsOf, withdrawals, deleteWithdrawal, externalParts,
   };
