@@ -55,7 +55,8 @@ const Warehouse = (function () {
   function filterInventory(rows, filters = {}) {
     const termo = Utils.searchKey(filters.termo);
     return rows.filter(r => {
-      if (termo && !Utils.searchKey(`${r.codigo} ${r.descricao} ${r.palavrasChave || ''}`).includes(termo)) return false;
+      if (termo && !PartsCatalog.matches(r, termo)) return false;
+      if (filters.categoria && filters.categoria !== 'Todas' && PartsCatalog.categoryFor(r) !== filters.categoria) return false;
       if (filters.situacao === 'Baixo' && !r.baixo) return false;
       if (filters.situacao === 'Zerado' && r.saldo > 0) return false;
       if (filters.uso && filters.uso !== 'Todos' && r.situacaoUso !== filters.uso) return false;
@@ -65,12 +66,16 @@ const Warehouse = (function () {
 
   function validatePart(state, data, editingId) {
     const errors = [];
-    const codigo = Utils.normalizeText(data.codigo);
+    const automatico = !editingId && (data.codigoAutomatico === true || data.codigoAutomatico === 'true');
+    const existente = editingId ? findPart(state, editingId) : null;
+    const categoria = data.categoria || (existente?.categoria || '');
+    const codigo = automatico && PartsCatalog.validCategory(categoria) ? PartsCatalog.nextCode(categoria, state.pecas) : Utils.normalizeText(data.codigo);
     const descricao = Utils.normalizeText(data.descricao);
     const valorUnitario = Utils.parseMoney(data.valorUnitario);
     const estoqueMinimo = Utils.parseInteger(data.estoqueMinimo);
     const dataEntrada = data.dataEntrada;
 
+    if ((automatico || categoria) && !PartsCatalog.validCategory(categoria)) errors.push('Selecione uma categoria válida.');
     if (!codigo) errors.push('Informe o código da peça.');
     else if (state.pecas.some(p => p.id !== editingId && Utils.sameText(p.codigo, codigo))) errors.push('Já existe uma peça com este código.');
     if (!descricao) errors.push('Informe a descrição da peça.');
@@ -81,7 +86,9 @@ const Warehouse = (function () {
     const palavrasChave = Utils.normalizeText(data.palavrasChave);
     if (palavrasChave.length > 300) errors.push('As palavras-chave devem ter no máximo 300 caracteres.');
 
-    return { errors, value: { codigo, descricao, palavrasChave, valorUnitario, estoqueMinimo, dataEntrada, observacao: Utils.normalizeText(data.observacao) } };
+    const codigoFabricante = Utils.normalizeText(data.codigoFabricante ?? existente?.codigoFabricante);
+    if (codigoFabricante.length > 100) errors.push('O código do fabricante deve ter no máximo 100 caracteres.');
+    return { errors, value: { codigo, descricao, palavrasChave, valorUnitario, estoqueMinimo, dataEntrada, observacao: Utils.normalizeText(data.observacao), ...(categoria ? { categoria } : {}), ...(codigoFabricante || data.codigoFabricante !== undefined ? { codigoFabricante } : {}), ...(automatico ? { codigoAutomatico: true } : {}) } };
   }
 
   function createPart(state, data) {
@@ -90,11 +97,11 @@ const Warehouse = (function () {
     if (!Number.isFinite(quantidadeInicial)) checked.errors.push('Informe a quantidade inicial como número inteiro (zero ou maior).');
     if (checked.errors.length) return { ok: false, errors: checked.errors };
 
-    const part = { id: Utils.nextId('PEC', state.pecas, 3), ...checked.value };
+    const part = { id: checked.value.codigoAutomatico ? `PEC-${crypto.randomUUID()}` : Utils.nextId('PEC', state.pecas, 3), ...checked.value };
     state.pecas.push(part);
     if (quantidadeInicial > 0) {
       state.movimentacoes.push({
-        id: Utils.nextId('MOV', state.movimentacoes, 3),
+        id: part.codigoAutomatico ? `MOV-${crypto.randomUUID()}` : Utils.nextId('MOV', state.movimentacoes, 3),
         tipo: 'Entrada',
         pecaId: part.id,
         quantidade: quantidadeInicial,
@@ -113,7 +120,7 @@ const Warehouse = (function () {
   function updatePart(state, id, data) {
     const part = findPart(state, id);
     if (!part) return { ok: false, errors: ['Peça não encontrada.'] };
-    const checked = validatePart(state, data, id);
+    const checked = validatePart(state, part.codigoAutomatico ? { ...data, codigo: part.codigo } : data, id);
     if (checked.errors.length) return { ok: false, errors: checked.errors };
     Object.assign(part, checked.value);
     return { ok: true, value: part };

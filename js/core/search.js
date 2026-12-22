@@ -20,7 +20,12 @@ const Search = (function () {
   }
 
   function part(state, busca) {
-    return resolveIn(state.pecas, Utils.searchKey(busca), p => Utils.searchKey(p.codigo), p => Utils.searchKey(`${p.descricao} ${p.palavrasChave || ''}`));
+    const termo = Utils.searchKey(busca);
+    if (!termo) return { id: null, count: 0 };
+    const exato = state.pecas.find(p => Utils.searchKey(p.codigo) === termo);
+    if (exato) return { id: exato.id, count: 1 };
+    const matches = state.pecas.filter(p => PartsCatalog.matches(p, busca));
+    return { id: matches.length === 1 ? matches[0].id : null, count: matches.length };
   }
 
   /* Filtros: campo vazio ou "Todos" não filtra; texto sem correspondência não encontra registros. */

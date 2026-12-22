@@ -20,7 +20,7 @@ const Storage = (function () {
   async function save(state, revision) {
     const resposta = await Api.put('/workspace', { baseRevision: revision, state });
     if (!resposta.ok) return { ok: false, status: resposta.status, error: resposta.error };
-    return { ok: true, revision: resposta.data.revision };
+    return { ok: true, revision: resposta.data.revision, ...(Array.isArray(resposta.data.codigosPecas) ? { codigosPecas: resposta.data.codigosPecas } : {}) };
   }
 
   return { load, save };

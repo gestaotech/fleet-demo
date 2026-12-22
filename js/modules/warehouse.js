@@ -189,7 +189,10 @@ const WarehouseScreens = (function () {
       </section>
       <section class="card">
         <div class="filter-bar">
-          <label class="field">Pesquisar por código ou descrição<input type="search" id="stock-term" placeholder="Ex.: FLT-1001 ou filtro"></label>
+          <label class="field">Pesquisar peça ou palavras-chave<input type="search" id="stock-term" placeholder="Ex.: motor filtro, FLT-1001"></label>
+          <label class="field">Categoria
+            <select id="stock-categoria"><option value="Todas">Todas</option>${Object.entries(PartsCatalog.categories).map(([key, label]) => option(key, label, '')).join('')}</select>
+          </label>
           <label class="field">Situação
             <select id="stock-situacao">
               <option value="Todas">Todas</option>
@@ -225,8 +228,9 @@ const WarehouseScreens = (function () {
       const term = termInput.value;
       const situacao = main.querySelector('#stock-situacao').value;
       const uso = main.querySelector('#stock-uso').value;
+      const categoria = main.querySelector('#stock-categoria').value;
       const order = main.querySelector('#stock-order').value;
-      const filtered = Warehouse.filterInventory(rows, { termo: term, situacao, uso });
+      const filtered = Warehouse.filterInventory(rows, { termo: term, situacao, uso, categoria });
       if (order === 'az') {
         filtered.sort((a, b) => String(a.descricao || a.codigo).localeCompare(String(b.descricao || b.codigo), 'pt-BR', { sensitivity: 'base', numeric: true }));
       } else if (order === 'za') {
@@ -236,13 +240,13 @@ const WarehouseScreens = (function () {
         const position = new Map(rows.map((item, index) => [item.id, index]));
         filtered.sort((a, b) => position.get(b.id) - position.get(a.id));
       }
-      const filtrando = Boolean(Utils.normalizeText(term)) || situacao !== 'Todas' || uso !== 'Todos';
+      const filtrando = Boolean(Utils.normalizeText(term)) || situacao !== 'Todas' || uso !== 'Todos' || categoria !== 'Todas';
       main.querySelector('#stock-summary').textContent = filtrando
         ? `Exibindo ${filtered.length} de ${rows.length} peças para o filtro atual.`
         : `${rows.length} peças cadastradas.`;
       main.querySelector('#stock-table').innerHTML = table(
         [
-          { label: 'Código' }, { label: 'Descrição' }, { label: 'Valor unitário', align: 'right' },
+          { label: 'Código' }, { label: 'Descrição' }, { label: 'Categoria' }, { label: 'Valor unitário', align: 'right' },
           { label: 'Saldo', align: 'right' }, { label: 'Mínimo', align: 'right' }, { label: 'Data de entrada' },
           { label: 'Situação' }, { label: 'Uso' }, { label: 'Observação' },
         ],
@@ -250,6 +254,7 @@ const WarehouseScreens = (function () {
           cells: [
             esc(r.codigo),
             esc(r.descricao),
+            esc(PartsCatalog.categories[PartsCatalog.categoryFor(r)]),
             money(r.valorUnitario),
             `<strong>${Utils.formatQuantity(r.saldo)}</strong>`,
             String(r.estoqueMinimo),
@@ -265,11 +270,13 @@ const WarehouseScreens = (function () {
     };
     main.querySelector('#stock-term').addEventListener('input', renderTable);
     main.querySelector('#stock-situacao').addEventListener('change', renderTable);
+    main.querySelector('#stock-categoria').addEventListener('change', renderTable);
     main.querySelector('#stock-uso').addEventListener('change', renderTable);
     main.querySelector('#stock-order').addEventListener('change', renderTable);
     main.querySelector('#stock-clear').addEventListener('click', () => {
       main.querySelector('#stock-term').value = '';
       main.querySelector('#stock-situacao').value = 'Todas';
+      main.querySelector('#stock-categoria').value = 'Todas';
       main.querySelector('#stock-uso').value = 'Todos';
       main.querySelector('#stock-order').value = 'recent';
       main.querySelector('#stock-term').focus();
@@ -301,9 +308,12 @@ const WarehouseScreens = (function () {
         : 'Cadastre a peça e, se houver, a quantidade já existente no estoque.')}
       <form class="card form-grid" id="part-form" novalidate>
         <div class="form-errors full" id="form-errors"></div>
-        <label class="field">Código da peça<input name="codigo" required value="${esc(current.codigo)}"></label>
-        <label class="field">Descrição<input name="descricao" required value="${esc(current.descricao)}"></label>
-        <label class="field full">Palavras-chave para pesquisa<input name="palavrasChave" value="${esc(current.palavrasChave || '')}" placeholder="Ex.: filtro, óleo, motor, caminhão"><span class="hint">Separe por vírgulas. Use termos alternativos para localizar esta peça nas pesquisas.</span></label>
+        <label class="field full">Descrição<input name="descricao" required value="${esc(current.descricao)}"></label>
+        <label class="field">Categoria<select name="categoria" required>${Object.entries(PartsCatalog.categories).map(([key, label]) => option(key, label, key === (editing ? PartsCatalog.categoryFor(current) : 'DIV'))).join('')}</select></label>
+        ${editing ? `<label class="field">Código da peça<input name="codigo" readonly value="${esc(current.codigo)}"></label>` : '<input type="hidden" name="codigoAutomatico" value="true"><label class="field">Código da peça<input id="part-code-preview" readonly value="Gerado ao salvar"><span class="hint">A numeração definitiva é atribuída pelo servidor.</span></label>'}
+        <label class="field full">Código original do fabricante (opcional)<input name="codigoFabricante" maxlength="100" value="${esc(current.codigoFabricante || '')}" placeholder="Referência do fabricante"></label>
+        <div id="part-duplicate-warning" class="full hint" role="status"></div>
+        <label class="field full">Palavras-chave para pesquisa<input name="palavrasChave" maxlength="300" value="${esc(current.palavrasChave || '')}" placeholder="Ex.: filtro, óleo, motor, caminhão"><span class="hint">Separe por vírgulas. Use termos alternativos para localizar esta peça nas pesquisas.</span></label>
         <label class="field">Valor unitário (R$)<input name="valorUnitario" inputmode="decimal" required value="${esc(moneyInput(current.valorUnitario))}" placeholder="0,00"></label>
         <label class="field">Estoque mínimo (alerta)<input name="estoqueMinimo" type="number" min="0" step="1" inputmode="numeric" required value="${esc(current.estoqueMinimo)}"></label>
         <label class="field">Data de entrada no cadastro<input name="dataEntrada" type="date" required value="${esc(current.dataEntrada)}"></label>
@@ -317,8 +327,49 @@ const WarehouseScreens = (function () {
         </div>
       </form>`;
 
-    main.querySelector('#part-form').addEventListener('submit', async event => {
+    const form = main.querySelector('#part-form');
+    const desc = form.querySelector('[name="descricao"]');
+    const category = form.querySelector('[name="categoria"]');
+    const keywords = form.querySelector('[name="palavrasChave"]');
+    const manufacturer = form.querySelector('[name="codigoFabricante"]');
+    const warning = form.querySelector('#part-duplicate-warning');
+    const preview = form.querySelector('#part-code-preview');
+    let categoryEdited = Boolean(editing), keywordsEdited = Boolean(editing);
+    let pendingPart = null, savingPart = false;
+    function updateSuggestion() {
+      if (!categoryEdited) category.value = PartsCatalog.suggestCategory(desc.value);
+      if (!keywordsEdited) keywords.value = PartsCatalog.keywords(desc.value);
+      if (preview) preview.value = PartsCatalog.nextCode(category.value, ctx.state.pecas) + ' (previsão)';
+      const candidates = PartsCatalog.duplicates(ctx.state.pecas, { descricao: desc.value, codigoFabricante: manufacturer.value }, editing?.id);
+      warning.textContent = candidates.length ? 'Possível cadastro duplicado: ' + candidates.slice(0, 5).map(p => p.codigo + ' – ' + p.descricao).join('; ') + '. Confira antes de cadastrar.' : '';
+    }
+    desc.addEventListener('input', updateSuggestion);
+    category.addEventListener('change', () => { categoryEdited = true; updateSuggestion(); });
+    keywords.addEventListener('input', () => { keywordsEdited = true; });
+    manufacturer.addEventListener('input', updateSuggestion);
+    updateSuggestion();
+
+    async function saveNewPart() {
+      if (savingPart) return;
+      savingPart = true;
+      const button = form.querySelector('button[type="submit"]');
+      button.disabled = true;
+      try {
+        const ok = await ctx.save();
+        if (!ok) return;
+        const confirmed = Warehouse.findPart(ctx.state, pendingPart.id);
+        ctx.toast('Peça cadastrada: ' + (confirmed?.codigo || pendingPart.codigo));
+        ctx.go('#/almoxarifado/estoque');
+      } finally {
+        savingPart = false;
+        button.disabled = false;
+      }
+    }
+
+    form.addEventListener('submit', async event => {
       event.preventDefault();
+      if (savingPart) return;
+      if (pendingPart) { await saveNewPart(); return; }
       const data = readForm(event.currentTarget);
       const novaQuantidade = Utils.parseQuantidade(data.novaQuantidade);
       const ajustar = podeAjustar && Boolean(editing) && data.novaQuantidade !== '' && novaQuantidade !== Warehouse.balance(ctx.state, editing.id);
@@ -343,6 +394,12 @@ const WarehouseScreens = (function () {
       const result = editing ? Warehouse.updatePart(ctx.state, editing.id, data) : Warehouse.createPart(ctx.state, data);
       if (!result.ok) {
         UI.showErrors(main.querySelector('#form-errors'), result.errors);
+        return;
+      }
+      if (!editing) {
+        pendingPart = result.value;
+        form.querySelectorAll('input, select, textarea').forEach(el => { el.disabled = true; });
+        await saveNewPart();
         return;
       }
       if (ajustar) {

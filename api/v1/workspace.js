@@ -41,6 +41,8 @@ const {
   serializarCanonico,
 } = require("../../lib/workspace");
 
+const { assignPartCodes } = require("../../lib/part-codes");
+
 const LIMITE_CORPO_BYTES = 1500 * 1024;
 
 const NOMES_MODULO = {
@@ -172,6 +174,9 @@ async function responderGravacao(req, res, sessao) {
   }
 
   const novo = { ...recebido };
+  // Metadado reservado ao servidor; jamais aceite um contador enviado pelo cliente.
+  delete novo.sequenciasPecas;
+  if (atual.state.sequenciasPecas) novo.sequenciasPecas = atual.state.sequenciasPecas;
   // Campos ocultos na leitura são preservados no servidor; o cliente não pode apagá-los
   // ao salvar um módulo para o qual não possui permissão de escrita.
   for (const [colecao, modulo] of Object.entries(COLECAO_MODULO)) {
@@ -332,6 +337,7 @@ async function responderGravacao(req, res, sessao) {
     }
   }
 
+  const codigosPecas = assignPartCodes(atual.state, novo);
   const invariantes = validarInvariantes(novo);
   if (invariantes.length) {
     throw new ApiError(422, "ESTADO_INVALIDO", invariantes[0], { erros: invariantes });
@@ -354,7 +360,7 @@ async function responderGravacao(req, res, sessao) {
     });
   }
 
-  enviarDados(res, 200, { revision: Number(gravado[0].revision) });
+  enviarDados(res, 200, { revision: Number(gravado[0].revision), ...(codigosPecas.length ? { codigosPecas } : {}) });
 }
 
 async function handler(req, res) {
