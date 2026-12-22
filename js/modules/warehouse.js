@@ -305,10 +305,10 @@ const WarehouseScreens = (function () {
       ${pageHeader('Nova peça', 'Cadastre uma ou mais peças de estoque. Cada peça terá seu próprio código, dados e saldo inicial.')}
       <form class="card form-grid" id="part-batch-form" novalidate>
         <div class="form-errors full" id="form-errors" role="alert"></div>
-        <div class="full entry-add-action"><button class="btn btn-ghost" type="button" id="add-part-item" aria-controls="part-items" data-local-action>+ Adicionar outra peça</button></div>
         <div class="full form-grid" id="part-items"></div>
         <div class="form-actions full">
           <a class="btn btn-ghost" href="#/almoxarifado/estoque">Cancelar</a>
+          <button class="btn btn-ghost" type="button" id="add-part-item" aria-controls="part-items" data-local-action>+ Adicionar outra peça</button>
           <button class="btn btn-primary" type="submit">Cadastrar peças</button>
         </div>
       </form>`;

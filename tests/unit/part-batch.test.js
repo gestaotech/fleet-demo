@@ -88,7 +88,8 @@ test('formulário permite adicionar e remover sem limpar dados; valida e reenvia
   const base=copy(state);
   app.api('WarehouseScreens').partForm(main,{},ctx);
   assert.match(main.innerHTML,/id="add-part-item"[^>]*data-local-action/);
-  assert.ok(main.innerHTML.indexOf('id="add-part-item"')<main.innerHTML.indexOf('id="part-items"'));
+  assert.ok(main.innerHTML.indexOf('id="part-items"') < main.innerHTML.indexOf('id="add-part-item"'));
+  assert.match(main.innerHTML, /<div class="form-actions full">[\s\S]*?id="add-part-item"[^>]*>\+ Adicionar outra peça<\/button>\s*<button class="btn btn-primary" type="submit">Cadastrar peças<\/button>/);
   assert.equal(rows.length,1); const first=rows[0];
   const fill=(row, data)=>{for(const control of row.controls) if(data[control.name]!==undefined)control.value=data[control.name];};
   fill(first,item()); first.controls.find(c=>c.name==='descricao').events.input();
