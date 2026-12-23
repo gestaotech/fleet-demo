@@ -120,8 +120,10 @@ const App = (function () {
   }
 
 
-  function aplicarCodigosPecas(target, assigned) {
-    if (!target || !Array.isArray(assigned)) return;
+  function aplicarCodigosPecas(target, assigned, sequences) {
+    if (!target) return;
+    if (sequences) target.sequenciasPecas = cloneState(sequences);
+    if (!Array.isArray(assigned)) return;
     const codes = new Map(assigned.map(p => [p.id, p.codigo]));
     (target.pecas || []).forEach(p => { if (codes.has(p.id)) p.codigo = codes.get(p.id); });
   }
@@ -142,8 +144,8 @@ const App = (function () {
         refreshBanner(); UI.toast(syncBanner, 'error'); return false;
       }
       if (result.ok) {
-        aplicarCodigosPecas(localSnapshot, result.codigosPecas);
-        aplicarCodigosPecas(state, result.codigosPecas);
+        aplicarCodigosPecas(localSnapshot, result.codigosPecas, result.sequenciasPecas);
+        aplicarCodigosPecas(state, result.codigosPecas, result.sequenciasPecas);
         revision = result.revision; baseState = cloneState(localSnapshot);
         syncBanner = ''; refreshBanner(); return true;
       }
@@ -169,7 +171,7 @@ const App = (function () {
           }
           const salvo = await Storage.save(mesclado.state, remoto.revision);
           if (salvo.ok) {
-            aplicarCodigosPecas(mesclado.state, salvo.codigosPecas);
+            aplicarCodigosPecas(mesclado.state, salvo.codigosPecas, salvo.sequenciasPecas);
             revision = salvo.revision; baseState = cloneState(mesclado.state);
             state = cloneState(mesclado.state);
             syncBanner = ''; refreshBanner();

@@ -76,9 +76,10 @@ test('sequência considera códigos existentes, não reutiliza códigos removido
 });
 test('retorno da API informa códigos definitivos à persistência', async () => {
   const x = loadApp();
-  x.sandbox.fetch = async () => ({ok:true,status:200,json:async()=>({data:{revision:2,codigosPecas:[{id:'p',codigo:'FLT-1002'}]}})});
+  x.sandbox.fetch = async () => ({ok:true,status:200,json:async()=>({data:{revision:2,codigosPecas:[{id:'p',codigo:'FLT-1002'}],sequenciasPecas:{FLT:1002}}})});
   const result = await x.api('Storage').save({},1);
   assert.equal(result.codigosPecas[0].codigo,'FLT-1002');
+  assert.equal(result.sequenciasPecas.FLT,1002);
 });
 
 
@@ -157,4 +158,33 @@ test('tela de edição permite digitar código e corrigir duplicidade antes de s
   reject=false; fields.codigo.value='COD-EDITADO-2'; fields.codigo.events.input();
   await form.events.submit({preventDefault(){},currentTarget:form});
   assert.equal(saves,2); assert.equal(p.codigo,'COD-EDITADO-2'); assert.equal(route,'#/almoxarifado/estoque');
+});
+
+
+test('estoque numérico legado continua uma sequência global independente da categoria', () => {
+  const base={pecas:[{id:'a',codigo:'001'}, {id:'b',codigo:'1028'}, {id:'c',codigo:'FLT-9999'}], movimentacoes:[]};
+  const state=copy(base);
+  const result=W.createParts(state,[data('Filtro de óleo'),{...data('Pneu'),categoria:'PNE'}]);
+  assert.equal(result.ok,true);
+  assert.equal(result.value[0].codigo,'1029');
+  assert.equal(result.value[1].codigo,'1030');
+  assert.deepEqual(assignPartCodes(base,state).map(p=>p.codigo),['1029','1030']);
+  assert.equal(state.sequenciasPecas.NUM,1030);
+  assert.deepEqual(state.pecas.slice(0,3),base.pecas);
+  assert.equal(C.nextCode('FLT',[{codigo:'009'}]),'010');
+  const deleted={pecas:[{id:'new',codigoAutomatico:true,categoria:'OLE'}]};
+  assert.equal(assignPartCodes(state,deleted)[0].codigo,'1031');
+});
+
+test('cadastro simultâneo na sequência numérica não repete códigos e reserva códigos manuais', () => {
+  const base={pecas:[{id:'old',codigo:'1028'}],movimentacoes:[]};
+  const a=copy(base), b=copy(base);
+  assert.equal(W.createParts(a,[data('Filtro'),{...data('Outro'),codigo:'1035',codigoAutomatico:false}]).ok,true);
+  assert.equal(W.createParts(b,[data('Óleo')]).ok,true);
+  assert.equal(assignPartCodes(base,a)[0].codigo,'1036');
+  const merged=merge(base,b,a);
+  assert.deepEqual(merged.conflicts,[]);
+  assert.equal(assignPartCodes(a,merged.state)[0].codigo,'1037');
+  assert.equal(merged.state.sequenciasPecas.NUM,1037);
+  assert.equal(C.nextCode('DIV',[{codigo:'1028'}],{NUM:1037}),'1038');
 });

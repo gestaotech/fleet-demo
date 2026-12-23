@@ -61,8 +61,13 @@ test('cadastros em lote simultâneos são mesclados com códigos e IDs independe
   assert.deepEqual(validarInvariantes(merged.state),[]);
 });
 
-test('formulário permite adicionar e remover sem limpar dados; valida e reenvia o mesmo lote', async () => {
+for (const numeric of [false,true]) test('formulário permite adicionar e remover sem limpar dados; valida e reenvia o mesmo lote ('+(numeric?'numérico':'por categoria')+')', async () => {
+  const app=loadApp(); app.sandbox.crypto=webcrypto;
   const state=app.fresh();
+  if(numeric) {
+    state.pecas[0].codigo='1028';
+    state.sequenciasPecas={NUM:1030};
+  }
   const controls=()=>({value:'',textContent:'',disabled:false,events:{},addEventListener(type,fn){this.events[type]=fn;}});
   const add=controls(), submit=controls(), errors=controls(), rows=[];
   let stored=0, route='', fail=true, rejected=false;
@@ -95,15 +100,17 @@ test('formulário permite adicionar e remover sem limpar dados; valida e reenvia
   const fill=(row, data)=>{for(const control of row.controls) if(data[control.name]!==undefined)control.value=data[control.name];};
   fill(first,item()); first.controls.find(c=>c.name==='descricao').events.input();
   const suggested=first.preview.value;
+  if(numeric) assert.equal(suggested,'1031');
   first.preview.value='CUSTOM-123'; first.preview.events.input();
   first.controls.find(c=>c.name==='categoria').value='FLT';
   first.controls.find(c=>c.name==='categoria').events.change();
   assert.equal(first.preview.value,'CUSTOM-123');
   first.preview.value=''; first.preview.events.input(); first.preview.events.blur();
-  assert.match(first.preview.value,/^FLT-/);
-  assert.notEqual(first.preview.value,suggested);
+  if(numeric) assert.equal(first.preview.value,suggested);
+  else { assert.match(first.preview.value,/^FLT-/); assert.notEqual(first.preview.value,suggested); }
   first.preview.value='CUSTOM-123'; first.preview.events.input();
   add.events.click(); add.events.click(); assert.equal(rows.length,3);
+  if(numeric) assert.deepEqual(rows.slice(1).map(row=>row.preview.value),['1031','1032']);
   rows[1].removeButton.events.click(); assert.equal(rows.length,2);
   assert.equal(rows[0],first); assert.equal(first.controls.find(c=>c.name==='descricao').value,'Pastilha de freio');
   const before=state.pecas.length;

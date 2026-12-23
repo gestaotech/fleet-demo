@@ -69,7 +69,7 @@ const Warehouse = (function () {
     const automatico = !editingId && (data.codigoAutomatico === true || data.codigoAutomatico === 'true');
     const existente = editingId ? findPart(state, editingId) : null;
     const categoria = data.categoria || (existente?.categoria || '');
-    const codigo = automatico && PartsCatalog.validCategory(categoria) ? PartsCatalog.nextCode(categoria, state.pecas) : Utils.normalizeText(data.codigo);
+    const codigo = automatico && PartsCatalog.validCategory(categoria) ? PartsCatalog.nextCode(categoria, state.pecas, state.sequenciasPecas) : Utils.normalizeText(data.codigo);
     const descricao = Utils.normalizeText(data.descricao);
     const valorUnitario = Utils.parseMoney(data.valorUnitario);
     const estoqueMinimo = Utils.parseInteger(data.estoqueMinimo);

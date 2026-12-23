@@ -146,6 +146,7 @@ function filtrarEstadoPorPermissao(estado, permissoes) {
       filtrado[colecao] = visiveis.has(colecao) ? (estado[colecao] || []) : [];
     }
   }
+  if (visiveis.has("pecas") && estado.sequenciasPecas) filtrado.sequenciasPecas = estado.sequenciasPecas;
   return filtrado;
 }
 
@@ -360,7 +361,8 @@ async function responderGravacao(req, res, sessao) {
     });
   }
 
-  enviarDados(res, 200, { revision: Number(gravado[0].revision), ...(codigosPecas.length ? { codigosPecas } : {}) });
+  const podeLerPecas = sessao.permissoes.some(p => ["admin", "almoxarifado", "manutencao", "relatorios"].includes(p));
+  enviarDados(res, 200, { revision: Number(gravado[0].revision), ...(codigosPecas.length ? { codigosPecas } : {}), ...(podeLerPecas && novo.sequenciasPecas ? { sequenciasPecas: novo.sequenciasPecas } : {}) });
 }
 
 async function handler(req, res) {

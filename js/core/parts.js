@@ -54,16 +54,28 @@
       return Boolean(group && group.some(term => term.split(' ').every(t => hay.includes(t))));
     });
   }
-  function nextCode(category, parts, last = 0) {
+  // Estoques legados com códigos numéricos usam uma única sequência, não uma por categoria.
+  function sequenceCode(code) {
+    const text = String(code ?? '').trim();
+    const numeric = /^(\d+)$/.exec(text);
+    const prefixed = /^([A-Z]+)-(\d+)$/i.exec(text);
+    const key = numeric ? 'NUM' : prefixed && validCategory(prefixed[1].toUpperCase()) ? prefixed[1].toUpperCase() : null;
+    const digits = numeric?.[1] || prefixed?.[2];
+    const n = Number(digits);
+    return key && Number.isSafeInteger(n) && n < Number.MAX_SAFE_INTEGER ? { key, n, width: digits.length } : null;
+  }
+  function nextCode(category, parts, sequences = {}) {
     if (!validCategory(category)) throw new Error('Categoria de peça inválida.');
-    const re = new RegExp('^' + category + '-(\\d+)$', 'i');
-    let max = Number.isSafeInteger(last) && last >= 0 ? last : 0;
-    for (const p of parts) {
-      const m = re.exec(String(p.codigo || '').trim());
-      if (m && Number.isSafeInteger(Number(m[1]))) max = Math.max(max, Number(m[1]));
-    }
+    const codes = parts.map(p => sequenceCode(p.codigo)).filter(Boolean);
+    const counters = typeof sequences === 'number' ? { [category]: sequences } : (sequences || {});
+    const validCounter = key => Number.isSafeInteger(counters[key]) && counters[key] >= 0;
+    const numeric = validCounter('NUM') || codes.some(c => c.key === 'NUM');
+    const key = numeric ? 'NUM' : category;
+    const matching = codes.filter(c => c.key === key);
+    const max = matching.reduce((n, c) => Math.max(n, c.n), validCounter(key) ? counters[key] : 0);
+    const width = numeric ? matching.reduce((w, c) => Math.max(w, c.width), 3) : 4;
     if (!Number.isSafeInteger(max + 1)) throw new Error('Limite da sequência de peças atingido.');
-    return category + '-' + String(max + 1).padStart(4, '0');
+    return (numeric ? '' : category + '-') + String(max + 1).padStart(width, '0');
   }
   function duplicates(parts, data, editingId) {
     const desc = tokens(data.descricao).filter(t => !stopwords.has(t)).sort().join(' ');
@@ -73,7 +85,7 @@
       (ref && normalize(p.codigoFabricante) === ref)
     ));
   }
-  const api = Object.freeze({ categories, validCategory, suggestCategory, categoryFor, keywords, matches, nextCode, duplicates });
+  const api = Object.freeze({ categories, validCategory, suggestCategory, categoryFor, keywords, matches, sequenceCode, nextCode, duplicates });
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PartsCatalog = api;
 })(globalThis);

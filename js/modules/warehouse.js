@@ -289,7 +289,7 @@ const WarehouseScreens = (function () {
     return `
         <label class="field full">Descrição<input name="descricao" required value="${esc(current.descricao)}"></label>
         <label class="field">Categoria<select name="categoria" required>${Object.entries(PartsCatalog.categories).map(([key, label]) => option(key, label, key === (editing ? PartsCatalog.categoryFor(current) : 'DIV'))).join('')}</select></label>
-        ${editing ? `<label class="field">Código da peça<input name="codigo" maxlength="100" required value="${esc(current.codigo)}"><span class="hint">O código pode ser alterado sem modificar o histórico da peça.</span></label>` : '<input type="hidden" name="codigoAutomatico" value="true"><label class="field">Código da peça<input data-part-code-preview name="codigo" maxlength="100" required><span class="hint">Você pode editar o código sugerido. Apague-o e saia do campo para voltar ao automático.</span></label>'}
+        ${editing ? `<label class="field">Código da peça<input name="codigo" maxlength="100" required value="${esc(current.codigo)}"><span class="hint">O código pode ser alterado sem modificar o histórico da peça.</span></label>` : '<input type="hidden" name="codigoAutomatico" value="true"><label class="field">Código da peça<input data-part-code-preview name="codigo" maxlength="100" required><span class="hint">O código segue a sequência do estoque. Você pode editá-lo; apague-o e saia do campo para voltar ao automático.</span></label>'}
         <label class="field full">Código original do fabricante (opcional)<input name="codigoFabricante" maxlength="100" value="${esc(current.codigoFabricante || '')}" placeholder="Referência do fabricante"></label>
         <div data-part-duplicate-warning class="full hint" role="status"></div>
         <label class="field full">Palavras-chave para pesquisa<input name="palavrasChave" maxlength="300" value="${esc(current.palavrasChave || '')}" placeholder="Ex.: filtro, óleo, motor, caminhão"><span class="hint">Separe por vírgulas. Use termos alternativos para localizar esta peça nas pesquisas.</span></label>
@@ -334,7 +334,7 @@ const WarehouseScreens = (function () {
         row.querySelector('[data-remove-part]').disabled = all.length === 1;
         const input = row.querySelector('[data-part-code-preview]');
         if (draft.codigoAutomatico !== 'false') {
-          const code = PartsCatalog.nextCode(draft.categoria, reserved);
+          const code = PartsCatalog.nextCode(draft.categoria, reserved, ctx.state.sequenciasPecas);
           reserved.push({ codigo: code });
           input.value = code;
         }
@@ -472,7 +472,7 @@ const WarehouseScreens = (function () {
     function updateSuggestion() {
       if (!categoryEdited) category.value = PartsCatalog.suggestCategory(desc.value);
       if (!keywordsEdited) keywords.value = PartsCatalog.keywords(desc.value);
-      if (preview) preview.value = PartsCatalog.nextCode(category.value, ctx.state.pecas) + ' (previsão)';
+      if (preview) preview.value = PartsCatalog.nextCode(category.value, ctx.state.pecas, ctx.state.sequenciasPecas) + ' (previsão)';
       const candidates = PartsCatalog.duplicates(ctx.state.pecas, { descricao: desc.value, codigoFabricante: manufacturer.value }, editing?.id);
       const duplicateCode = Utils.normalizeText(codeField.value) && ctx.state.pecas.some(p => p.id !== editing.id && Utils.sameText(p.codigo, codeField.value));
       const warningText = candidates.length ? 'Possível cadastro duplicado: ' + candidates.slice(0, 5).map(p => p.codigo + ' – ' + p.descricao).join('; ') + '. Confira antes de cadastrar.' : '';
