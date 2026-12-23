@@ -115,6 +115,81 @@ const Vehicles = (function () {
     return { ok: true, value: vehicle };
   }
 
+  // Correções do histórico mantêm o veículo, o identificador e os vínculos originais.
+  const HISTORY_COLLECTIONS = { manutencao:'manutencoes', retirada:'movimentacoes', externa:'pecasExternas', despesa:'despesas', oleo:'trocasOleo', abastecimento:'abastecimentos' };
+  function historyRecord(state, vehicleId, type, id) {
+    const collection = HISTORY_COLLECTIONS[type];
+    if (!collection) return null;
+    const r = (state[collection] || []).find(item => item.id === id);
+    if (!r || (type === 'retirada' && r.tipo !== 'Saida')) return null;
+    const owner = type === 'despesa' ? Maintenance.find(state, r.manutencaoId)?.veiculoId : r.veiculoId;
+    return owner === vehicleId ? r : null;
+  }
+  function linkedWithdrawal(state, id) {
+    return (state.trocasOleo || []).some(t => t.movimentacaoId === id || (t.extraMovimentacaoIds || []).includes(id))
+      || (state.gastosExternos || []).some(g => g.retiradaEstoque && (g.movimentacaoId === id || g.id === (state.movimentacoes || []).find(m => m.id === id)?.gastoExternoId));
+  }
+  function editHistoryRecord(state, vehicleId, type, id, data) {
+    const r = historyRecord(state, vehicleId, type, id);
+    if (!r) return {ok:false,errors:['Registro não encontrado neste veículo.']};
+    const errors = [], value = {};
+    function str(key, label, required = true) {
+      value[key] = Utils.normalizeText(data[key]);
+      if (required && !value[key]) errors.push('Informe ' + label + '.');
+    }
+    function date(key, label, time = false) {
+      value[key] = data[key];
+      if (!(time ? Utils.isValidDateTime(data[key]) : Utils.isValidDate(data[key]))) errors.push('Informe ' + label + ' válida.');
+    }
+    function quantity(key, label, parser, min, optional = false) {
+      value[key] = optional && (data[key] === '' || data[key] == null) ? null : parser(data[key]);
+      if (!(optional && value[key] === null) && (!Number.isFinite(value[key]) || value[key] < min)) errors.push('Informe ' + label + ' válido(a).');
+    }
+    if (type === 'manutencao') {
+      str('descricaoProblema','a descrição'); str('responsavel','o responsável'); str('observacoes','as observações',false);
+      date('dataEntrada','a data de entrada',true);
+      quantity('quilometragem','a quilometragem',Utils.parseInteger,0,true);
+      if (r.dataConclusao) {
+        date('dataConclusao','a data de conclusão',true);
+        if (value.dataConclusao < value.dataEntrada) errors.push('A conclusão não pode ser anterior à entrada.');
+      }
+    } else if (type === 'despesa') {
+      str('descricao','a descrição'); date('data','a data'); quantity('valor','o valor',Utils.parseMoney,0);
+    } else if (type === 'externa') {
+      str('descricao','a descrição'); date('data','a data'); str('responsavel','o responsável'); str('motivo','o motivo',false);
+      quantity('quantidade','a quantidade',Utils.parseInteger,1); quantity('valorUnitario','o valor unitário',Utils.parseMoney,0);
+    } else if (type === 'retirada') {
+      if (linkedWithdrawal(state,id)) return {ok:false,errors:['Retirada vinculada a outra operação. Corrija o registro de origem.']};
+      date('data','a data'); str('responsavel','o responsável'); str('observacao','a observação',false);
+      quantity('quantidade','a quantidade',Utils.parseQuantidade,0.001); quantity('valorUnitario','o valor unitário',Utils.parseMoney,0);
+      if (value.quantidade > Utils.round3(Warehouse.balance(state,r.pecaId) + r.quantidade)) errors.push('Saldo insuficiente para corrigir a retirada.');
+    } else if (type === 'oleo') {
+      // A retirada e os valores já registrados não são alterados por esta correção.
+      quantity('quilometragem','a quilometragem',Utils.parseInteger,0);
+      quantity('intervaloKm','o intervalo em km',Utils.parseInteger,1,true);
+      quantity('intervaloMeses','o intervalo em meses',Utils.parseInteger,1,true);
+      str('observacao','a observação',false);
+    } else return {ok:false,errors:['Use o formulário de edição do abastecimento.']};
+    if (errors.length) return {ok:false,errors};
+    Object.assign(r,value);
+    if (type === 'manutencao') r.historico = [...(r.historico || []), {data:Utils.nowIso(),texto:'Dados da manutenção corrigidos na ficha do veículo.'}];
+    return {ok:true,value:r};
+  }
+  function deleteHistoryRecord(state, vehicleId, type, id) {
+    const r = historyRecord(state,vehicleId,type,id);
+    if (!r) return {ok:false,errors:['Registro não encontrado neste veículo.']};
+    if (type === 'retirada') return Warehouse.deleteWithdrawal(state,id);
+    if (type === 'externa') return Warehouse.deleteExternalPart(state,id);
+    if (type === 'abastecimento') return Fuel.remove(state,id);
+    if (type === 'oleo') return Oil.remove(state,id);
+    if (type === 'manutencao' && ['movimentacoes','pecasExternas','despesas','trocasOleo'].some(c => (state[c] || []).some(item => item.manutencaoId === id))) {
+      return {ok:false,errors:['Exclua primeiro os registros vinculados a esta manutenção. Nenhum dado foi alterado.']};
+    }
+    const collection = state[HISTORY_COLLECTIONS[type]];
+    collection.splice(collection.indexOf(r),1);
+    return {ok:true,value:r};
+  }
+
   function summary(state) {
     const total = state.veiculos.length;
     const ativos = state.veiculos.filter(v => v.situacao === 'Ativo').length;
@@ -137,5 +212,5 @@ const Vehicles = (function () {
     });
   }
 
-  return { SITUACOES, find, isActive, operationalStatus, currentKm, currentKmSource, validate, create, update, remove, summary, filter };
+  return { SITUACOES, find, isActive, operationalStatus, currentKm, currentKmSource, validate, create, update, remove, summary, filter, historyRecord, linkedWithdrawal, editHistoryRecord, deleteHistoryRecord };
 })();

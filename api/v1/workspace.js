@@ -224,10 +224,6 @@ async function responderGravacao(req, res, sessao) {
   const idsTrocasOleoNovas = new Set((novo.trocasOleo || []).map((troca) => troca.id));
   const trocasOleoExcluidas = (atual.state.trocasOleo || []).filter((troca) => !idsTrocasOleoNovas.has(troca.id));
   if (trocasOleoExcluidas.length) {
-    const registrosNaoExternos = trocasOleoExcluidas.filter((troca) => troca.origem !== "Externo");
-    if (registrosNaoExternos.length) {
-      throw new ApiError(403, "EXCLUSAO_RESTRITA", "Trocas de óleo vinculadas ao estoque ou registros internos não podem ser excluídos por esta operação.");
-    }
     if (!sessao.permissoes.includes("admin")) {
       await registrarAuditoria({
         acao: "OLEO_EXTERNO_EXCLUSAO_NEGADA",
@@ -240,7 +236,22 @@ async function responderGravacao(req, res, sessao) {
         ipHash: hashIp(req),
         userAgent: userAgent(req),
       });
-      throw new ApiError(403, "EXCLUSAO_RESTRITA", "Somente administradores podem excluir registros de óleo externo.");
+      throw new ApiError(403, "EXCLUSAO_RESTRITA", "Somente administradores podem excluir registros de troca de óleo.");
+    }
+  }
+
+  // A exclusão de troca e das saídas correspondentes é uma única atualização atômica.
+  const movimentosRemanescentes = new Set((novo.movimentacoes || []).map(m => m.id));
+  for (const troca of trocasOleoExcluidas) {
+    const ids = [troca.movimentacaoId, ...(troca.extraMovimentacaoIds || [])].filter(Boolean);
+    if (ids.some(id => movimentosRemanescentes.has(id))) {
+      throw new ApiError(422, "RETIRADA_VINCULADA", "Exclua a troca de óleo juntamente com todas as retiradas vinculadas para recompor o estoque.");
+    }
+  }
+  for (const collection of ["manutencoes", "despesas"]) {
+    const remaining = new Set((novo[collection] || []).map(item => item.id));
+    if (!sessao.permissoes.includes("admin") && (atual.state[collection] || []).some(item => !remaining.has(item.id))) {
+      throw new ApiError(403, "EXCLUSAO_RESTRITA", "Somente administradores podem excluir manutenções e despesas.");
     }
   }
 

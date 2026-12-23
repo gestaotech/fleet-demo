@@ -235,6 +235,91 @@ const VehicleScreens = (function () {
     }
   }
 
+  const recordModules = {manutencao:'manutencao', retirada:'almoxarifado', externa:'almoxarifado', despesa:'manutencao', abastecimento:'combustivel', oleo:'manutencao'};
+  const recordTypes = {'Manutenção':'manutencao','Peça do almoxarifado':'retirada','Peça externa':'externa','Despesa de manutenção':'despesa','Abastecimento':'abastecimento','Troca de óleo':'oleo'};
+  const recordNames = {manutencao:'manutenção', retirada:'retirada', externa:'peça externa', despesa:'despesa', abastecimento:'abastecimento', oleo:'troca de óleo'};
+  function recordAllowed(ctx, type, r, deletion = false) {
+    const permissions = ctx.user?.permissoes || [];
+    if (!r || !permissions.includes(recordModules[type])) return false;
+    if (type === 'retirada' && Vehicles.linkedWithdrawal(ctx.state,r.id)) return false;
+    if (!deletion) return true;
+    if (!permissions.includes('admin')) return false;
+    if (type === 'oleo' && (r.movimentacaoId || (r.extraMovimentacaoIds || []).length) && !permissions.includes('almoxarifado')) return false;
+    return true;
+  }
+  function recordActions(ctx, vehicleId, type, id) {
+    const r = Vehicles.historyRecord(ctx.state,vehicleId,type,id);
+    if (!recordAllowed(ctx,type,r)) return type === 'retirada' && r && Vehicles.linkedWithdrawal(ctx.state,id) ? '<span class="muted small">Corrija a operação de origem</span>' : '—';
+    const attrs = `data-record-type="${esc(type)}" data-record-id="${esc(id)}" data-local-action`;
+    let edit = `<button type="button" class="btn btn-ghost btn-small" data-record-action="edit" ${attrs}>Editar</button>`;
+    if (type === 'abastecimento') edit = `<a class="link" href="#/combustivel/${encodeURIComponent(id)}/editar">Editar</a>`;
+    if (type === 'oleo' && !r.movimentacaoId && !(r.extraMovimentacaoIds || []).length) {
+      const path = r.origem === 'Externo' ? 'oleo-externo' : 'oleo';
+      edit = `<a class="link" href="#/manutencao/${path}/${encodeURIComponent(id)}/editar">Editar</a>`;
+    }
+    const del = recordAllowed(ctx,type,r,true) ? `<button type="button" class="btn btn-danger btn-small" data-record-action="delete" ${attrs}>Excluir</button>` : '';
+    return `<div class="row-actions">${edit}${del}</div>`;
+  }
+
+  function recordFields(type,r) {
+    const input = (key,label,kind='text') => `<label class="field">${label}<input name="${key}" type="${kind}" value="${esc(r[key] ?? '')}"></label>`;
+    const note = (key,label) => `<label class="field full">${label}<textarea name="${key}" rows="3">${esc(r[key] || '')}</textarea></label>`;
+    if (type === 'manutencao') return input('dataEntrada','Entrada','datetime-local') + (r.dataConclusao ? input('dataConclusao','Conclusão','datetime-local') : '') + input('quilometragem','Quilometragem (km)','number') + input('responsavel','Responsável') + note('descricaoProblema','Problema') + note('observacoes','Observações');
+    if (type === 'despesa') return input('data','Data','date') + input('valor','Valor (R$)') + note('descricao','Descrição');
+    if (type === 'externa') return input('data','Data','date') + input('descricao','Descrição') + input('quantidade','Quantidade') + input('valorUnitario','Valor unitário (R$)') + input('responsavel','Responsável') + note('motivo','Motivo');
+    if (type === 'retirada') return input('data','Data','date') + input('quantidade','Quantidade') + input('valorUnitario','Valor unitário (R$)') + input('responsavel','Responsável') + note('observacao','Observação');
+    if (type === 'oleo') return '<p class="hint full">Esta troca tem retiradas vinculadas. Corrija a quilometragem, os intervalos e a observação sem alterar as baixas e os custos originais.</p>' + input('quilometragem','Quilometragem (km)','number') + input('intervaloKm','Intervalo (km)','number') + input('intervaloMeses','Intervalo (meses)','number') + note('observacao','Observação');
+    return '';
+  }
+
+  function bindRecordActions(main,vehicle,ctx) {
+    const container = main.querySelector('#v-records');
+    const editor = main.querySelector('#v-record-editor');
+    if (!container || !editor) return;
+    let busy = false;
+    const snapshot = () => ({state:ctx.state, collections:Object.fromEntries(['manutencoes','despesas','movimentacoes','pecasExternas','trocasOleo','abastecimentos'].map(key => [key,JSON.parse(JSON.stringify(ctx.state[key] || []))]))});
+    async function saveResult(result,button,message,before) {
+      if (!result.ok) {ctx.toast(result.errors.join(' '),'error'); return;}
+      busy = true; button.disabled = true;
+      try {
+        const ok = await ctx.save();
+        if (ok) {ctx.toast(message);ctx.refresh();}
+        else if (ctx.state === before.state && ['SEM_PERMISSAO','EXCLUSAO_RESTRITA','ESTADO_INVALIDO','RETIRADA_VINCULADA','CODIGO_PECA_DUPLICADO'].includes(ctx.lastSaveError?.code)) {
+          // A rejeição explícita não gravou alterações; restaure os registros da tela.
+          Object.assign(ctx.state,before.collections);
+          ctx.refresh();
+        }
+      } finally {busy = false;button.disabled = false;}
+    }
+    container.addEventListener('click',async event => {
+      const button = event.target.closest('[data-record-action]');
+      if (!button || busy) return;
+      const {recordType:type,recordId:id,recordAction:action} = button.dataset;
+      const r = Vehicles.historyRecord(ctx.state,vehicle.id,type,id);
+      if (!recordAllowed(ctx,type,r,action === 'delete')) return;
+      if (action === 'delete') {
+        const stock = type === 'retirada' || (type === 'oleo' && (r.movimentacaoId || (r.extraMovimentacaoIds || []).length));
+        if (!UI.confirmAction(`Excluir ${recordNames[type]} ${id}? ${stock ? 'O saldo das peças será recomposto. ' : ''}Esta ação não poderá ser desfeita.`)) return;
+        const before = snapshot();
+        await saveResult(Vehicles.deleteHistoryRecord(ctx.state,vehicle.id,type,id),button,'Registro excluído.',before);
+      } else if (action === 'edit') {
+        editor.hidden = false;
+        editor.innerHTML = `<h2>Editar ${esc(recordNames[type])} – ${esc(id)}</h2><form class="form-grid" novalidate><div class="form-errors full" role="alert"></div>${recordFields(type,r)}<div class="form-actions full"><button type="button" class="btn btn-ghost" data-record-cancel>Cancelar</button><button type="submit" class="btn btn-primary">Salvar alterações</button></div></form>`;
+        const form = editor.querySelector('form');
+        form.querySelector('[data-record-cancel]').addEventListener('click',() => { if (!busy) {editor.hidden = true;editor.innerHTML = '';} });
+        form.addEventListener('submit',async e => {
+          e.preventDefault();
+          if (busy || !recordAllowed(ctx,type,Vehicles.historyRecord(ctx.state,vehicle.id,type,id))) return;
+          const before = snapshot();
+          const result = Vehicles.editHistoryRecord(ctx.state,vehicle.id,type,id,readForm(form));
+          if (!result.ok) {UI.showErrors(form.querySelector('.form-errors'),result.errors);return;}
+          await saveResult(result,form.querySelector('[type="submit"]'),'Registro atualizado.',before);
+        });
+        editor.scrollIntoView?.({block:'start',behavior:'smooth'});
+      }
+    });
+  }
+
   function detail(main, params, ctx) {
     const vehicle = Vehicles.find(ctx.state, params.id);
     if (!vehicle) {
@@ -292,6 +377,8 @@ const VehicleScreens = (function () {
         <h2>Documento do veículo (CRLV)</h2>
         <p class="muted" id="v-crlv">Carregando…</p>
       </section>
+      <div id="v-records">
+      <section class="card" id="v-record-editor" hidden></section>
       <section class="card">
         <div class="filter-bar">
           ${monthFieldHtml(ctx.state, mesSelecionado)}
@@ -304,7 +391,7 @@ const VehicleScreens = (function () {
       <section class="card">
         <h2>Histórico de manutenções (todas as datas)</h2>
         ${table(
-          [{ label: 'Código' }, { label: 'Entrada' }, { label: 'Conclusão' }, { label: 'Situação' }, { label: 'Problema' }, { label: 'Observações' }, { label: 'Custo total', align: 'right' }],
+          [{ label: 'Código' }, { label: 'Entrada' }, { label: 'Conclusão' }, { label: 'Situação' }, { label: 'Problema' }, { label: 'Observações' }, { label: 'Custo total', align: 'right' }, { label: 'Ações' }],
           maintenances.map(m => [
             `<a class="link" href="#/manutencao/${esc(m.id)}">${esc(m.id)}</a>`,
             Utils.formatDateTime(m.dataEntrada),
@@ -313,6 +400,7 @@ const VehicleScreens = (function () {
             esc(m.descricaoProblema),
             esc(m.observacoes || '—'),
             Utils.formatMoney(Costs.maintenanceCosts(ctx.state, m.id).total),
+            recordActions(ctx, vehicle.id, 'manutencao', m.id),
           ]),
           'Nenhuma manutenção registrada para este veículo.',
         )}
@@ -321,7 +409,7 @@ const VehicleScreens = (function () {
         <h2>Peças retiradas do almoxarifado (todas as datas)</h2>
         ${table(
           [{ label: 'Data' }, { label: 'Peça' }, { label: 'Qtd.', align: 'right' }, { label: 'Valor unit.', align: 'right' },
-            { label: 'Total', align: 'right' }, { label: 'Manutenção' }, { label: 'Responsável' }],
+            { label: 'Total', align: 'right' }, { label: 'Manutenção' }, { label: 'Responsável' }, { label: 'Ações' }],
           costs.retiradas.map(m => {
             const part = Warehouse.findPart(ctx.state, m.pecaId);
             return [
@@ -332,6 +420,7 @@ const VehicleScreens = (function () {
               Utils.formatMoney(m.quantidade * m.valorUnitario),
               m.manutencaoId ? esc(m.manutencaoId) : 'Retirada direta',
               esc(m.responsavel),
+              recordActions(ctx, vehicle.id, 'retirada', m.id),
             ];
           }),
           'Nenhuma peça do almoxarifado retirada para este veículo.',
@@ -341,7 +430,7 @@ const VehicleScreens = (function () {
         <h2>Peças adquiridas fora do almoxarifado (todas as datas)</h2>
         ${table(
           [{ label: 'Data' }, { label: 'Descrição' }, { label: 'Qtd.', align: 'right' }, { label: 'Valor unit.', align: 'right' },
-            { label: 'Total', align: 'right' }, { label: 'Manutenção' }, { label: 'Motivo' }],
+            { label: 'Total', align: 'right' }, { label: 'Manutenção' }, { label: 'Motivo' }, { label: 'Ações' }],
           costs.externas.map(e => [
             Utils.formatDate(e.data),
             esc(e.descricao),
@@ -350,6 +439,7 @@ const VehicleScreens = (function () {
             Utils.formatMoney(e.quantidade * e.valorUnitario),
             e.manutencaoId ? esc(e.manutencaoId) : '—',
             esc(e.motivo || '—'),
+            recordActions(ctx, vehicle.id, 'externa', e.id),
           ]),
           'Nenhuma peça externa registrada para este veículo.',
         )}
@@ -357,8 +447,8 @@ const VehicleScreens = (function () {
       <section class="card">
         <h2>Outras despesas de manutenção (todas as datas)</h2>
         ${table(
-          [{ label: 'Data' }, { label: 'Descrição' }, { label: 'Manutenção' }, { label: 'Valor', align: 'right' }],
-          costs.despesas.map(d => [Utils.formatDate(d.data), esc(d.descricao), esc(d.manutencaoId), Utils.formatMoney(d.valor)]),
+          [{ label: 'Data' }, { label: 'Descrição' }, { label: 'Manutenção' }, { label: 'Valor', align: 'right' }, { label: 'Ações' }],
+          costs.despesas.map(d => [Utils.formatDate(d.data), esc(d.descricao), esc(d.manutencaoId), Utils.formatMoney(d.valor), recordActions(ctx, vehicle.id, 'despesa', d.id)]),
           'Nenhuma despesa registrada.',
         )}
         <p class="totals">Total de manutenção: <strong>${Utils.formatMoney(costs.total)}</strong> · Combustível: <strong>${Utils.formatMoney(costs.combustivel.total)}</strong> · Total geral: <strong>${Utils.formatMoney(costs.totalGeral)}</strong>. Cada item é contado uma única vez.</p>
@@ -367,7 +457,7 @@ const VehicleScreens = (function () {
         <h2>Abastecimentos (todas as datas)</h2>
         ${table(
           [{ label: 'Data e hora' }, { label: 'Km', align: 'right' }, { label: 'Litros', align: 'right' }, { label: 'Preço/litro', align: 'right' },
-            { label: 'Valor total', align: 'right' }, { label: 'Posto' }, { label: 'Responsável' }, { label: 'Tanque' }],
+            { label: 'Valor total', align: 'right' }, { label: 'Posto' }, { label: 'Responsável' }, { label: 'Tanque' }, { label: 'Ações' }],
           Fuel.list(ctx.state, { veiculoId: vehicle.id }).map(a => [
             Utils.formatDateTime(a.dataHora),
             Utils.formatKm(a.quilometragem),
@@ -377,6 +467,7 @@ const VehicleScreens = (function () {
             esc(a.posto),
             esc(a.responsavel),
             a.tanqueCheio ? UI.badge('Cheio', 'ok') : UI.badge('Parcial', 'muted'),
+            recordActions(ctx, vehicle.id, 'abastecimento', a.id),
           ]),
           'Nenhum abastecimento registrado para este veículo.',
         )}
@@ -389,7 +480,7 @@ const VehicleScreens = (function () {
         ${table(
           [{ label: 'Data' }, { label: 'Km', align: 'right' }, { label: 'Óleo' }, { label: 'Origem' }, { label: 'Litros', align: 'right' },
             { label: 'Intervalo km', align: 'right' }, { label: 'Intervalo meses', align: 'right' }, { label: 'Próxima (km)', align: 'right' },
-            { label: 'Próxima (data)' }, { label: 'Situação' }, { label: 'Observação' }, { label: 'Custo', align: 'right' }],
+            { label: 'Próxima (data)' }, { label: 'Situação' }, { label: 'Observação' }, { label: 'Custo', align: 'right' }, { label: 'Ações' }],
           Oil.list(ctx.state, { veiculoId: vehicle.id }).map(t => [
             Utils.formatDate(t.data),
             Utils.formatKm(t.quilometragem),
@@ -403,11 +494,12 @@ const VehicleScreens = (function () {
             OilScreens.situacaoBadge(t.situacao),
             esc(t.observacao || '—'),
             Utils.formatMoney(t.custoTotal),
+            recordActions(ctx, vehicle.id, 'oleo', t.id),
           ]),
           'Nenhuma troca de óleo registrada para este veículo.',
         )}
         <p class="muted small">Custos com origem "Retirada do estoque" já estão contados nas peças do almoxarifado e não são somados novamente.</p>
-      </section>`;
+      </section></div>`;
 
     const mesSelect = main.querySelector('#mes');
     const resumo = main.querySelector('#v-historico-resumo');
@@ -437,7 +529,7 @@ const VehicleScreens = (function () {
 
       tabela.innerHTML = r.temRegistros
         ? table(
-          [{ label: 'Data' }, { label: 'Tipo' }, { label: 'Descrição' }, { label: 'Situação' }, { label: 'Km', align: 'right' }, { label: 'Custo', align: 'right' }, { label: '' }],
+          [{ label: 'Data' }, { label: 'Tipo' }, { label: 'Descrição' }, { label: 'Situação' }, { label: 'Km', align: 'right' }, { label: 'Custo', align: 'right' }, { label: 'Ações' }],
           r.eventos.map(e => [
             Utils.formatDateTime(e.data),
             esc(e.tipo),
@@ -445,7 +537,7 @@ const VehicleScreens = (function () {
             esc(e.situacao),
             e.quilometragem === null ? '—' : Utils.formatKm(e.quilometragem),
             e.custoJaContado ? `${Utils.formatMoney(e.custo)} <span class="muted small">(já contado)</span>` : Utils.formatMoney(e.custo),
-            e.rota ? `<a class="link" href="${e.rota}">Abrir</a>` : '—',
+            `${e.rota && (ctx.user?.permissoes || []).includes(e.rota.split('/')[1]) ? `<a class="link" href="${esc(e.rota)}">Abrir</a> ` : ''}${recordActions(ctx, vehicle.id, recordTypes[e.tipo], e.referencia)}`,
           ]),
         )
         : '';
@@ -459,6 +551,7 @@ const VehicleScreens = (function () {
       ctx.toast('Histórico completo exibido.');
     });
     renderHistorico();
+    bindRecordActions(main,vehicle,ctx);
 
     const crlvSlot = main.querySelector('#v-crlv');
     carregarCrlv(vehicle.id).then(res => {

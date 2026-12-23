@@ -400,11 +400,27 @@ const Oil = (function () {
     return list(state, filters).filter(item => item.origem === 'Externo');
   }
 
+  function remove(state, id) {
+    const record = find(state,id);
+    if (!record) return {ok:false,errors:['Troca de óleo não encontrada.']};
+    const ids = new Set([record.movimentacaoId, ...(record.extraMovimentacaoIds || [])].filter(Boolean));
+    for (const movementId of ids) {
+      const movement = (state.movimentacoes || []).find(m => m.id === movementId);
+      const other = (state.trocasOleo || []).some(t => t.id !== id && (t.movimentacaoId === movementId || (t.extraMovimentacaoIds || []).includes(movementId)));
+      const gasto = (state.gastosExternos || []).some(g => g.retiradaEstoque && (g.movimentacaoId === movementId || g.id === movement?.gastoExternoId));
+      if (!movement || movement.tipo !== 'Saida' || movement.veiculoId !== record.veiculoId || (movement.manutencaoId || null) !== (record.manutencaoId || null) || other || gasto) {
+        return {ok:false,errors:['Não foi possível excluir: uma retirada vinculada está ausente ou pertence a outra operação.']};
+      }
+    }
+    state.trocasOleo.splice(state.trocasOleo.indexOf(record),1);
+    // Remover as saídas da mesma operação recompõe o estoque sem criar lançamentos duplicados.
+    if (ids.size) state.movimentacoes = state.movimentacoes.filter(m => !ids.has(m.id));
+    return {ok:true,value:record};
+  }
   function deleteExternal(state, id) {
-    const index = (state.trocasOleo || []).findIndex(item => item.id === id && item.origem === 'Externo');
-    if (index < 0) return { ok: false, errors: ['Registro de óleo externo não encontrado.'] };
-    const [removed] = state.trocasOleo.splice(index, 1);
-    return { ok: true, value: removed };
+    const record = find(state,id);
+    if (!record || record.origem !== 'Externo') return {ok:false,errors:['Registro de óleo externo não encontrado.']};
+    return remove(state,id);
   }
 
   /* filtros: { veiculoId, situacao } */
@@ -467,6 +483,6 @@ const Oil = (function () {
 
   return {
     SITUACOES, find, recordsOf, lastChange, configuracoes, ownCost, withdrawalCost, totalCost,
-    status, validate, create, createExternal, update, externalList, deleteExternal, list, statusByVehicle, summary,
+    status, validate, create, createExternal, update, externalList, deleteExternal, remove, list, statusByVehicle, summary,
   };
 })();
