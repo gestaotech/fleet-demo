@@ -289,7 +289,7 @@ const WarehouseScreens = (function () {
     return `
         <label class="field full">Descrição<input name="descricao" required value="${esc(current.descricao)}"></label>
         <label class="field">Categoria<select name="categoria" required>${Object.entries(PartsCatalog.categories).map(([key, label]) => option(key, label, key === (editing ? PartsCatalog.categoryFor(current) : 'DIV'))).join('')}</select></label>
-        ${editing ? `<label class="field">Código da peça<input name="codigo" readonly value="${esc(current.codigo)}"></label>` : '<input type="hidden" name="codigoAutomatico" value="true"><label class="field">Código da peça<input data-part-code-preview readonly value="Gerado ao salvar"><span class="hint">A numeração definitiva é atribuída pelo servidor.</span></label>'}
+        ${editing ? `<label class="field">Código da peça<input name="codigo" readonly value="${esc(current.codigo)}"></label>` : '<input type="hidden" name="codigoAutomatico" value="true"><label class="field">Código da peça<input data-part-code-preview name="codigo" maxlength="100" required><span class="hint">Você pode editar o código sugerido. Apague-o e saia do campo para voltar ao automático.</span></label>'}
         <label class="field full">Código original do fabricante (opcional)<input name="codigoFabricante" maxlength="100" value="${esc(current.codigoFabricante || '')}" placeholder="Referência do fabricante"></label>
         <div data-part-duplicate-warning class="full hint" role="status"></div>
         <label class="field full">Palavras-chave para pesquisa<input name="palavrasChave" maxlength="300" value="${esc(current.palavrasChave || '')}" placeholder="Ex.: filtro, óleo, motor, caminhão"><span class="hint">Separe por vírgulas. Use termos alternativos para localizar esta peça nas pesquisas.</span></label>
@@ -327,18 +327,23 @@ const WarehouseScreens = (function () {
     function updateRows() {
       const all = rows();
       const drafts = all.map((row, index) => ({ ...readRow(row), id: `draft-${index}` }));
-      const reserved = ctx.state.pecas.slice();
+      const reserved = ctx.state.pecas.concat(drafts.filter(d => d.codigoAutomatico === 'false' && Utils.normalizeText(d.codigo)));
       all.forEach((row, index) => {
         const draft = drafts[index];
         row.querySelector('[data-part-number]').textContent = index + 1;
         row.querySelector('[data-remove-part]').disabled = all.length === 1;
-        const code = PartsCatalog.nextCode(draft.categoria, reserved);
-        reserved.push({ codigo: code });
-        row.querySelector('[data-part-code-preview]').value = code + ' (previsão)';
+        const input = row.querySelector('[data-part-code-preview]');
+        if (draft.codigoAutomatico !== 'false') {
+          const code = PartsCatalog.nextCode(draft.categoria, reserved);
+          reserved.push({ codigo: code });
+          input.value = code;
+        }
         const candidates = PartsCatalog.duplicates(ctx.state.pecas.concat(drafts), draft, draft.id);
-        row.querySelector('[data-part-duplicate-warning]').textContent = candidates.length
-          ? 'Possível cadastro duplicado: ' + candidates.slice(0, 5).map(p => p.codigo ? p.codigo + ' – ' + p.descricao : 'Peça ' + (drafts.indexOf(p) + 1) + ' – ' + p.descricao).join('; ') + '. Confira antes de cadastrar.'
+        const codeConflict = draft.codigoAutomatico === 'false' && Utils.normalizeText(draft.codigo) && ctx.state.pecas.concat(drafts.filter(d => d.codigoAutomatico === 'false')).some(p => p.id !== draft.id && Utils.sameText(p.codigo, draft.codigo));
+        const warning = candidates.length
+          ? 'Possível cadastro duplicado: ' + candidates.slice(0, 5).map(p => drafts.includes(p) ? 'Peça ' + (drafts.indexOf(p) + 1) + ' – ' + p.descricao : p.codigo + ' – ' + p.descricao).join('; ') + '. Confira antes de cadastrar.'
           : '';
+        row.querySelector('[data-part-duplicate-warning]').textContent = [codeConflict ? 'Este código já está em uso.' : '', warning].filter(Boolean).join(' ');
       });
     }
 
@@ -357,6 +362,10 @@ const WarehouseScreens = (function () {
       const category = row.querySelector('[name="categoria"]');
       const keywords = row.querySelector('[name="palavrasChave"]');
       const manufacturer = row.querySelector('[name="codigoFabricante"]');
+      const codeInput = row.querySelector('[data-part-code-preview]');
+      const autoCode = row.querySelector('[name="codigoAutomatico"]');
+      codeInput.addEventListener('input', () => { autoCode.value = 'false'; updateRows(); });
+      codeInput.addEventListener('blur', () => { if (!Utils.normalizeText(codeInput.value)) { autoCode.value = 'true'; updateRows(); } });
       let categoryEdited = false, keywordsEdited = false;
       desc.addEventListener('input', () => {
         if (!categoryEdited) category.value = PartsCatalog.suggestCategory(desc.value);
@@ -395,6 +404,19 @@ const WarehouseScreens = (function () {
       if (!ok) {
         saving = false;
         submit.disabled = false;
+        // Uma rejeição explícita da API garante que o lote não foi gravado.
+        // Libere os campos sem perder os dados digitados para ajustar o código em conflito.
+        if (form.isConnected && ctx.lastSaveError?.code === 'CODIGO_PECA_DUPLICADO') {
+          const ids = new Set(pending.map(p => p.id));
+          ctx.state.pecas = ctx.state.pecas.filter(p => !ids.has(p.id));
+          ctx.state.movimentacoes = ctx.state.movimentacoes.filter(m => !ids.has(m.pecaId));
+          pending = null;
+          form.querySelectorAll('input, select, textarea, button:not([type="submit"])').forEach(el => { el.disabled = false; });
+          submit.textContent = 'Cadastrar peças';
+          updateRows();
+          UI.showErrors(errors, [ctx.lastSaveError.message + ' Altere o código e tente novamente.']);
+          return;
+        }
         submit.textContent = 'Tentar salvar novamente';
         UI.showErrors(errors, ['Não foi possível confirmar o cadastro. Tente salvar o mesmo lote novamente. Em caso de conflito, siga o aviso do sistema.']);
         return;

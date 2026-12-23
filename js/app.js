@@ -126,9 +126,12 @@ const App = (function () {
     (target.pecas || []).forEach(p => { if (codes.has(p.id)) p.codigo = codes.get(p.id); });
   }
 
+  let lastSaveError = null;
+
   /* Salva com mesclagem otimista quando outro usuário grava primeiro. */
   function persist() {
     const job = saveChain.then(async () => {
+      lastSaveError = null;
       if (conflictBlocked) return false;
       const localSnapshot = cloneState(state);
       let result;
@@ -183,6 +186,8 @@ const App = (function () {
       } else {
         syncBanner = `Não foi possível salvar: ${result.error.message} A alteração não foi gravada.`;
       }
+      lastSaveError = result.error || null;
+      if (result.status !== 409) syncBanner = `Não foi possível salvar: ${result.error?.message || 'erro desconhecido'}. A alteração não foi gravada.`;
       refreshBanner(); UI.toast(syncBanner || `Não foi possível salvar: ${result.error?.message || 'erro desconhecido'}`, 'error'); return false;
     });
     saveChain = job.catch(() => false);
@@ -191,6 +196,7 @@ const App = (function () {
 
   const ctx = {
     get state() { return state; },
+    get lastSaveError() { return lastSaveError; },
     get user() { return currentUser(); },
     save() { return persist(); },
     setState(next) {

@@ -77,6 +77,7 @@ const Warehouse = (function () {
 
     if ((automatico || categoria) && !PartsCatalog.validCategory(categoria)) errors.push('Selecione uma categoria válida.');
     if (!codigo) errors.push('Informe o código da peça.');
+    else if (!editingId && codigo.length > 100) errors.push('O código da peça deve ter no máximo 100 caracteres.');
     else if (state.pecas.some(p => p.id !== editingId && Utils.sameText(p.codigo, codigo))) errors.push('Já existe uma peça com este código.');
     if (!descricao) errors.push('Informe a descrição da peça.');
     if (!Number.isFinite(valorUnitario)) errors.push('Informe um valor unitário válido (zero ou maior).');
@@ -91,17 +92,18 @@ const Warehouse = (function () {
     return { errors, value: { codigo, descricao, palavrasChave, valorUnitario, estoqueMinimo, dataEntrada, observacao: Utils.normalizeText(data.observacao), ...(categoria ? { categoria } : {}), ...(codigoFabricante || data.codigoFabricante !== undefined ? { codigoFabricante } : {}), ...(automatico ? { codigoAutomatico: true } : {}) } };
   }
 
-  function createPart(state, data) {
+  function createPart(state, data, independentId = false) {
     const checked = validatePart(state, data, null);
     const quantidadeInicial = Utils.parseInteger(data.quantidadeInicial ?? 0);
     if (!Number.isFinite(quantidadeInicial)) checked.errors.push('Informe a quantidade inicial como número inteiro (zero ou maior).');
     if (checked.errors.length) return { ok: false, errors: checked.errors };
 
-    const part = { id: checked.value.codigoAutomatico ? `PEC-${crypto.randomUUID()}` : Utils.nextId('PEC', state.pecas, 3), ...checked.value };
+    const uniqueId = independentId || checked.value.codigoAutomatico;
+    const part = { id: uniqueId ? `PEC-${crypto.randomUUID()}` : Utils.nextId('PEC', state.pecas, 3), ...checked.value };
     state.pecas.push(part);
     if (quantidadeInicial > 0) {
       state.movimentacoes.push({
-        id: part.codigoAutomatico ? `MOV-${crypto.randomUUID()}` : Utils.nextId('MOV', state.movimentacoes, 3),
+        id: uniqueId ? `MOV-${crypto.randomUUID()}` : Utils.nextId('MOV', state.movimentacoes, 3),
         tipo: 'Entrada',
         pecaId: part.id,
         quantidade: quantidadeInicial,
@@ -123,16 +125,24 @@ const Warehouse = (function () {
   function createParts(state, items) {
     if (!Array.isArray(items) || !items.length) return { ok: false, errors: ['Adicione ao menos uma peça.'] };
     const staged = { ...state, pecas: state.pecas.slice(), movimentacoes: state.movimentacoes.slice() };
-    const created = [];
+    const created = new Array(items.length);
     const errors = [];
-    items.forEach((item, index) => {
-      const result = createPart(staged, { ...item, codigoAutomatico: true });
-      if (result.ok) created.push(result.value);
+    // Reserve primeiro os códigos personalizados, independentemente da posição no lote.
+    const indexed = items.map((item, index) => ({ item, index, automatico: item.codigoAutomatico !== false && item.codigoAutomatico !== 'false' }));
+    indexed.sort((a, b) => Number(a.automatico) - Number(b.automatico));
+    indexed.forEach(({ item, index, automatico }) => {
+      if (!PartsCatalog.validCategory(item.categoria)) {
+        errors.push(`Peça ${index + 1}: Selecione uma categoria válida.`);
+        return;
+      }
+      const result = createPart(staged, { ...item, codigoAutomatico: automatico }, true);
+      if (result.ok) created[index] = result.value;
       else errors.push(...result.errors.map(error => `Peça ${index + 1}: ${error}`));
     });
     if (errors.length) return { ok: false, errors };
     state.pecas.push(...created);
-    state.movimentacoes.push(...staged.movimentacoes.slice(state.movimentacoes.length));
+    const movements = new Map(staged.movimentacoes.slice(state.movimentacoes.length).map(m => [m.pecaId, m]));
+    created.forEach(p => { if (movements.has(p.id)) state.movimentacoes.push(movements.get(p.id)); });
     return { ok: true, value: created };
   }
 
