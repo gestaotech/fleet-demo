@@ -66,7 +66,11 @@ test('sequência considera códigos existentes, não reutiliza códigos removido
   const after = {pecas:[{id:'other',codigo:'FLT-0001',categoria:'FLT',codigoAutomatico:true}]};
   assert.equal(assignPartCodes(novo,after)[0].codigo,'FLT-1007');
   const edited = copy(novo); edited.pecas[1].codigo='FLT-9999';
-  assert.throws(()=>assignPartCodes(novo,edited), /não pode ser alterado/);
+  assert.deepEqual(assignPartCodes(novo,edited), []);
+  assert.equal(edited.pecas[1].codigo,'FLT-9999');
+  assert.equal(edited.sequenciasPecas.FLT,9999);
+  const following = { pecas:[...copy(edited.pecas),{id:'following',categoria:'FLT',codigoAutomatico:true}] };
+  assert.equal(assignPartCodes(edited,following)[0].codigo,'FLT-10000');
   const invalid = {pecas:[{id:'bad',categoria:'INVALID',codigoAutomatico:true}]};
   assert.throws(()=>assignPartCodes(novo,invalid), /categoria/);
 });
@@ -75,4 +79,82 @@ test('retorno da API informa códigos definitivos à persistência', async () =>
   x.sandbox.fetch = async () => ({ok:true,status:200,json:async()=>({data:{revision:2,codigosPecas:[{id:'p',codigo:'FLT-1002'}]}})});
   const result = await x.api('Storage').save({},1);
   assert.equal(result.codigosPecas[0].codigo,'FLT-1002');
+});
+
+
+test('editar códigos de peças existentes, automáticas ou manuais, preserva IDs, saldo e histórico', () => {
+  const base=app.fresh(), beforeCreation=copy(base);
+  const created=W.createPart(base,data());
+  assert.equal(created.ok,true);
+  assignPartCodes(beforeCreation,base);
+  const state=copy(base);
+  const supplied = p=>({...p, valorUnitario:String(p.valorUnitario).replace('.',','), estoqueMinimo:String(p.estoqueMinimo)});
+  const original=state.pecas.find(p=>p.id===created.value.id);
+  const previousCode=original.codigo;
+  const balance=W.balance(state,original.id);
+  assert.equal(W.updatePart(state,original.id,{...supplied(original),codigo:'FRE-CUSTOM'}).ok,true);
+  const legacy=state.pecas.find(p=>p.id==='PEC-001');
+  assert.equal(W.updatePart(state,legacy.id,{...supplied(legacy),codigo:'FILTRO-EXT'}).ok,true);
+  assert.equal(assignPartCodes(base,state).length,0);
+  assert.equal(original.codigo,'FRE-CUSTOM');
+  assert.equal(legacy.codigo,'FILTRO-EXT');
+  assert.equal(W.balance(state,original.id),balance);
+  assert.equal(W.balance(state,legacy.id),W.balance(base,legacy.id));
+  assert.deepEqual(state.movimentacoes,copy(base.movimentacoes));
+  assert.deepEqual(state.manutencoes,copy(base.manutencoes));
+  assert.deepEqual(state.trocasOleo,copy(base.trocasOleo));
+  assert.equal(Search.part(state,'FRE-CUSTOM').id,original.id);
+  assert.equal(Search.part(state,previousCode).id,null);
+  assert.deepEqual(validarInvariantes(state),[]);
+});
+
+test('edição de código rejeita vazio, excesso de caracteres e duplicidade no cliente e no servidor', () => {
+  const base=app.fresh(), p=base.pecas[0], other=base.pecas[1];
+  for(const code of ['', 'x'.repeat(101), other.codigo.toLowerCase()]){
+    const state=copy(base);
+    assert.equal(W.updatePart(state,p.id,{...p,codigo:code,valorUnitario:String(p.valorUnitario),estoqueMinimo:String(p.estoqueMinimo)}).ok,false);
+    assert.deepEqual(state,base);
+    state.pecas[0].codigo=code;
+    assert.throws(()=>assignPartCodes(base,state),e=>e.status===422 && ['CODIGO_PECA_INVALIDO','CODIGO_PECA_DUPLICADO'].includes(e.code));
+  }
+});
+
+test('edições simultâneas não podem atribuir o mesmo código a peças diferentes', () => {
+  const base=app.fresh(), a=copy(base), b=copy(base);
+  a.pecas[0].codigo='NOVO-123';
+  b.pecas[1].codigo='novo-123';
+  assignPartCodes(base,a);
+  const remote=copy(a); delete remote.sequenciasPecas;
+  const merged=merge(base,b,remote);
+  assert.deepEqual(merged.conflicts,[]);
+  assert.throws(()=>assignPartCodes(a,merged.state),e=>e.code==='CODIGO_PECA_DUPLICADO');
+});
+
+
+test('tela de edição permite digitar código e corrigir duplicidade antes de salvar', async () => {
+  const fs=require('node:fs'), path=require('node:path'), vm=require('node:vm');
+  const x=loadApp(), state=x.fresh(), p=state.pecas[0], other=state.pecas[1];
+  const control=(value='')=>({value,textContent:'',events:{},addEventListener(type,cb){this.events[type]=cb;}});
+  const fields=Object.fromEntries(['descricao','categoria','palavrasChave','codigoFabricante','codigo'].map(k=>[k,control(p[k] || '')]));
+  const warning=control(), errors=control(), deletion=control();
+  const form={isConnected:true,events:{},addEventListener(type,cb){this.events[type]=cb;},querySelector(sel){
+    return sel==='[data-part-duplicate-warning]'?warning:sel==='[data-part-code-preview]'?null:fields[sel.slice(7,-2)];
+  }};
+  let saves=0, route='', reject=true;
+  const main={innerHTML:'',querySelector(sel){return {'#part-form':form,'#form-errors':errors,'#part-delete':deletion}[sel];}};
+  x.sandbox.UI={esc:String,pageHeader:()=>'',option:(v,l)=>v,showErrors:(el,msg)=>el.textContent=msg.join(' '),readForm:()=>({...p,...Object.fromEntries(Object.entries(fields).map(([k,c])=>[k,c.value])),novaQuantidade:''})};
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../../js/modules/warehouse.js'),'utf8'),x.sandbox);
+  x.api('WarehouseScreens').partForm(main,{id:p.id},{state,user:null,save:async()=>{saves++;return !reject;},get lastSaveError(){return reject?{code:'CODIGO_PECA_DUPLICADO',message:'Código já cadastrado.'}:null;},toast(){},go:hash=>route=hash});
+  assert.match(main.innerHTML,/name="codigo" maxlength="100" required value="/);
+  assert.doesNotMatch(main.innerHTML,/name="codigo"[^>]*readonly/);
+  fields.codigo.value=other.codigo.toLowerCase(); fields.codigo.events.input();
+  assert.match(warning.textContent,/já está em uso/);
+  await form.events.submit({preventDefault(){},currentTarget:form});
+  assert.equal(saves,0); assert.match(errors.textContent,/Já existe uma peça/);
+  fields.codigo.value='COD-EDITADO'; fields.codigo.events.input();
+  await form.events.submit({preventDefault(){},currentTarget:form});
+  assert.equal(saves,1); assert.notEqual(p.codigo,'COD-EDITADO'); assert.equal(fields.codigo.value,'COD-EDITADO'); assert.match(errors.textContent,/Altere o código/);
+  reject=false; fields.codigo.value='COD-EDITADO-2'; fields.codigo.events.input();
+  await form.events.submit({preventDefault(){},currentTarget:form});
+  assert.equal(saves,2); assert.equal(p.codigo,'COD-EDITADO-2'); assert.equal(route,'#/almoxarifado/estoque');
 });

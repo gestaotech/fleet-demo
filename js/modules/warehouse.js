@@ -289,7 +289,7 @@ const WarehouseScreens = (function () {
     return `
         <label class="field full">Descrição<input name="descricao" required value="${esc(current.descricao)}"></label>
         <label class="field">Categoria<select name="categoria" required>${Object.entries(PartsCatalog.categories).map(([key, label]) => option(key, label, key === (editing ? PartsCatalog.categoryFor(current) : 'DIV'))).join('')}</select></label>
-        ${editing ? `<label class="field">Código da peça<input name="codigo" readonly value="${esc(current.codigo)}"></label>` : '<input type="hidden" name="codigoAutomatico" value="true"><label class="field">Código da peça<input data-part-code-preview name="codigo" maxlength="100" required><span class="hint">Você pode editar o código sugerido. Apague-o e saia do campo para voltar ao automático.</span></label>'}
+        ${editing ? `<label class="field">Código da peça<input name="codigo" maxlength="100" required value="${esc(current.codigo)}"><span class="hint">O código pode ser alterado sem modificar o histórico da peça.</span></label>` : '<input type="hidden" name="codigoAutomatico" value="true"><label class="field">Código da peça<input data-part-code-preview name="codigo" maxlength="100" required><span class="hint">Você pode editar o código sugerido. Apague-o e saia do campo para voltar ao automático.</span></label>'}
         <label class="field full">Código original do fabricante (opcional)<input name="codigoFabricante" maxlength="100" value="${esc(current.codigoFabricante || '')}" placeholder="Referência do fabricante"></label>
         <div data-part-duplicate-warning class="full hint" role="status"></div>
         <label class="field full">Palavras-chave para pesquisa<input name="palavrasChave" maxlength="300" value="${esc(current.palavrasChave || '')}" placeholder="Ex.: filtro, óleo, motor, caminhão"><span class="hint">Separe por vírgulas. Use termos alternativos para localizar esta peça nas pesquisas.</span></label>
@@ -466,6 +466,7 @@ const WarehouseScreens = (function () {
     const keywords = form.querySelector('[name="palavrasChave"]');
     const manufacturer = form.querySelector('[name="codigoFabricante"]');
     const warning = form.querySelector('[data-part-duplicate-warning]');
+    const codeField = form.querySelector('[name="codigo"]');
     const preview = form.querySelector('[data-part-code-preview]');
     let categoryEdited = Boolean(editing), keywordsEdited = Boolean(editing);
     function updateSuggestion() {
@@ -473,12 +474,15 @@ const WarehouseScreens = (function () {
       if (!keywordsEdited) keywords.value = PartsCatalog.keywords(desc.value);
       if (preview) preview.value = PartsCatalog.nextCode(category.value, ctx.state.pecas) + ' (previsão)';
       const candidates = PartsCatalog.duplicates(ctx.state.pecas, { descricao: desc.value, codigoFabricante: manufacturer.value }, editing?.id);
-      warning.textContent = candidates.length ? 'Possível cadastro duplicado: ' + candidates.slice(0, 5).map(p => p.codigo + ' – ' + p.descricao).join('; ') + '. Confira antes de cadastrar.' : '';
+      const duplicateCode = Utils.normalizeText(codeField.value) && ctx.state.pecas.some(p => p.id !== editing.id && Utils.sameText(p.codigo, codeField.value));
+      const warningText = candidates.length ? 'Possível cadastro duplicado: ' + candidates.slice(0, 5).map(p => p.codigo + ' – ' + p.descricao).join('; ') + '. Confira antes de cadastrar.' : '';
+      warning.textContent = [duplicateCode ? 'Este código já está em uso.' : '', warningText].filter(Boolean).join(' ');
     }
     desc.addEventListener('input', updateSuggestion);
     category.addEventListener('change', () => { categoryEdited = true; updateSuggestion(); });
     keywords.addEventListener('input', () => { keywordsEdited = true; });
     manufacturer.addEventListener('input', updateSuggestion);
+    codeField.addEventListener('input', updateSuggestion);
     updateSuggestion();
 
     form.addEventListener('submit', async event => {
@@ -504,6 +508,8 @@ const WarehouseScreens = (function () {
           return;
         }
       }
+      const previousPart = { ...Warehouse.findPart(ctx.state, editing.id) };
+      let adjustmentId = null;
       const result = Warehouse.updatePart(ctx.state, editing.id, data);
       if (!result.ok) {
         UI.showErrors(main.querySelector('#form-errors'), result.errors);
@@ -515,9 +521,22 @@ const WarehouseScreens = (function () {
           UI.showErrors(main.querySelector('#form-errors'), ajuste.errors || ['Não foi possível registrar o ajuste de quantidade.']);
           return;
         }
+        adjustmentId = ajuste.value.id;
       }
       ctx.save().then(ok => {
-        if (!ok) return;
+        if (!ok) {
+          if (form.isConnected && ctx.lastSaveError?.code === 'CODIGO_PECA_DUPLICADO') {
+            // A API rejeitou a gravação integralmente: preserve o formulário e desfaça apenas esta edição.
+            const currentPart = Warehouse.findPart(ctx.state, editing.id);
+            if (currentPart === result.value) {
+              for (const key of Object.keys(currentPart)) if (!(key in previousPart)) delete currentPart[key];
+              Object.assign(currentPart, previousPart);
+            }
+            if (adjustmentId) ctx.state.movimentacoes = ctx.state.movimentacoes.filter(m => m.id !== adjustmentId);
+            UI.showErrors(main.querySelector('#form-errors'), [ctx.lastSaveError.message + ' Altere o código e tente novamente.']);
+          }
+          return;
+        }
         ctx.toast(ajustar ? 'Peça atualizada e ajuste de estoque registrado.' : (editing ? 'Peça atualizada.' : 'Peça cadastrada.'));
         ctx.go('#/almoxarifado/estoque');
       });

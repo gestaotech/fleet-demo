@@ -77,7 +77,7 @@ const Warehouse = (function () {
 
     if ((automatico || categoria) && !PartsCatalog.validCategory(categoria)) errors.push('Selecione uma categoria válida.');
     if (!codigo) errors.push('Informe o código da peça.');
-    else if (!editingId && codigo.length > 100) errors.push('O código da peça deve ter no máximo 100 caracteres.');
+    else if (codigo !== existente?.codigo && codigo.length > 100) errors.push('O código da peça deve ter no máximo 100 caracteres.');
     else if (state.pecas.some(p => p.id !== editingId && Utils.sameText(p.codigo, codigo))) errors.push('Já existe uma peça com este código.');
     if (!descricao) errors.push('Informe a descrição da peça.');
     if (!Number.isFinite(valorUnitario)) errors.push('Informe um valor unitário válido (zero ou maior).');
@@ -150,7 +150,7 @@ const Warehouse = (function () {
   function updatePart(state, id, data) {
     const part = findPart(state, id);
     if (!part) return { ok: false, errors: ['Peça não encontrada.'] };
-    const checked = validatePart(state, part.codigoAutomatico ? { ...data, codigo: part.codigo } : data, id);
+    const checked = validatePart(state, data, id);
     if (checked.errors.length) return { ok: false, errors: checked.errors };
     Object.assign(part, checked.value);
     return { ok: true, value: part };
