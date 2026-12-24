@@ -478,7 +478,7 @@ const WarehouseScreens = (function () {
   function partForm(main, params, ctx) {
     if (!params.id) return newPartsForm(main, ctx);
     const editing = Warehouse.findPart(ctx.state, params.id);
-    if (params.id && !editing) {
+    if (params.id && (!editing || editing.exclusao)) {
       main.innerHTML = `${pageHeader('Peça não encontrada')}<p><a class="link" href="#/almoxarifado/estoque">Voltar ao estoque</a></p>`;
       return;
     }
@@ -501,8 +501,9 @@ const WarehouseScreens = (function () {
         <div class="form-errors full" id="form-errors"></div>
         ${partFieldsHtml(current, editing)}
         ${ajusteHtml}
+        ${podeAjustar ? '<label class="field full">Motivo da exclusão (preencha apenas para excluir)<textarea id="part-delete-reason" maxlength="500" rows="2" placeholder="Informe por que a peça será retirada do estoque ativo"></textarea></label>' : ''}
         <div class="form-actions full">
-          ${editing ? '<button class="btn btn-danger" type="button" id="part-delete">Excluir peça</button>' : ''}
+          ${podeAjustar ? '<button class="btn btn-danger" type="button" id="part-delete">Excluir peça</button>' : ''}
           <a class="btn btn-ghost" href="#/almoxarifado/estoque">Cancelar</a>
           <button class="btn btn-primary" type="submit">${editing ? 'Salvar alterações' : 'Cadastrar peça'}</button>
         </div>
@@ -590,19 +591,25 @@ const WarehouseScreens = (function () {
       });
     });
 
-    if (editing) {
-      main.querySelector('#part-delete').addEventListener('click', () => {
-        if (!UI.confirmAction(`Excluir a peça ${editing.codigo} – ${editing.descricao}? Esta ação não pode ser desfeita.`)) return;
-        const result = Warehouse.deletePart(ctx.state, editing.id);
-        if (!result.ok) {
-          UI.showErrors(main.querySelector('#form-errors'), result.errors);
+    if (podeAjustar) {
+      const deleteButton = main.querySelector('#part-delete');
+      deleteButton.addEventListener('click', async () => {
+        const reason = main.querySelector('#part-delete-reason').value.trim();
+        if (!reason) { UI.showErrors(main.querySelector('#form-errors'), ['Informe o motivo da exclusão.']); return; }
+        if (!UI.confirmAction(`Excluir a peça ${editing.codigo} – ${editing.descricao}? Saldo atual: ${saldoAtual}. Ela sairá do estoque ativo, mas o histórico ficará preservado no relatório de exclusões. Esta ação não pode ser desfeita.`)) return;
+        const result = Warehouse.deletePart(ctx.state, editing.id, reason, ctx.user);
+        if (!result.ok) { UI.showErrors(main.querySelector('#form-errors'), result.errors); return; }
+        deleteButton.disabled = true;
+        const ok = await ctx.save();
+        if (!ok) {
+          const current = Warehouse.findPart(ctx.state, editing.id);
+          if (current && current.exclusao === result.value.exclusao) delete current.exclusao;
+          deleteButton.disabled = false;
+          UI.showErrors(main.querySelector('#form-errors'), ['Não foi possível confirmar a exclusão. Recarregue e confira o cadastro antes de tentar novamente.']);
           return;
         }
-        ctx.save().then(ok => {
-          if (!ok) return;
-          ctx.toast('Peça excluída.');
-          ctx.go('#/almoxarifado/estoque');
-        });
+        ctx.toast('Peça excluída do estoque ativo. Histórico preservado.');
+        ctx.go('#/almoxarifado/estoque');
       });
     }
   }
@@ -731,9 +738,9 @@ const WarehouseScreens = (function () {
     const movements = Warehouse.movementsOf(ctx.state, part.id).reverse();
     main.innerHTML = `
       ${pageHeader(`${part.codigo} – ${part.descricao}`, `Valor unitário de referência: ${money(part.valorUnitario)} · Estoque mínimo: ${part.estoqueMinimo}`,
-        `<a class="btn btn-ghost" href="#/almoxarifado/estoque/${esc(part.id)}/editar">Editar cadastro</a>`)}
+        part.exclusao ? '' : `<a class="btn btn-ghost" href="#/almoxarifado/estoque/${esc(part.id)}/editar">Editar cadastro</a>`)}
       <section class="kpi-grid">
-        ${kpi('Saldo atual', saldo, saldo <= part.estoqueMinimo ? 'Abaixo ou no mínimo' : 'Dentro do esperado')}
+        ${kpi(part.exclusao ? 'Saldo na exclusão' : 'Saldo atual', saldo, part.exclusao ? 'Peça excluída do estoque ativo' : saldo <= part.estoqueMinimo ? 'Abaixo ou no mínimo' : 'Dentro do esperado')}
         ${kpi('Movimentações', movements.length)}
       </section>
       <section class="card">
@@ -772,7 +779,7 @@ const WarehouseScreens = (function () {
           <label class="field">De<input type="date" id="w-from" value="${monthStart}"></label>
           <label class="field">Até<input type="date" id="w-to" value="${today}"></label>
           <label class="field">Veículo (placa)${UI.searchInput('vehicle', ctx.state, { id: 'w-veiculo', placeholder: 'Todos' })}</label>
-          <label class="field">Peça (código/descrição)${UI.searchInput('part', ctx.state, { id: 'w-peca', placeholder: 'Todas' })}</label>
+          <label class="field">Peça (código/descrição)${UI.searchInput('part', ctx.state, { id: 'w-peca', placeholder: 'Todas', incluirExcluidas:true })}</label>
         </div>
         <div id="withdrawal-list"></div>
       </section>`;
@@ -1272,3 +1279,4 @@ const WarehouseScreens = (function () {
     withdrawalFormHtml, bindWithdrawalForm, externalFormHtml, bindExternalForm, openMaintenanceOptions,
   };
 })();
+

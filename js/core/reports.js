@@ -301,6 +301,16 @@ const Reports = (function () {
     };
   }
 
+  /* Relatório de auditoria separado dos indicadores operacionais. */
+  function deletedPartsReport(state, filters = {}) {
+    const term = Utils.searchKey(filters.termo);
+    return (state.pecas || []).filter(p => p.exclusao)
+      .filter(p => Utils.inPeriod(p.exclusao.data, filters.from, filters.to))
+      .filter(p => !term || PartsCatalog.matches(p, term) || term.split(/\s+/).every(word => Utils.searchKey([p.exclusao.motivo,p.exclusao.responsavel].join(' ')).includes(word)))
+      .map(p => ({...p, movimentos:Warehouse.movementsOf(state,p.id)}))
+      .sort((a,b) => b.exclusao.em.localeCompare(a.exclusao.em));
+  }
+
   /* Visão consolidada por seções, para o relatório completo. */
   function fullReport(state, period = {}) {
     const general = fleetGeneral(state, period);
@@ -326,7 +336,9 @@ const Reports = (function () {
       manutencoes: maintenances,
       almoxarifado: {
         ...warehouse.totals,
-        entradasPeriodo: entries.length,
+        entradas: Utils.round3(state.movimentacoes.filter(m=>m.tipo==='Entrada').reduce((n,m)=>n+m.quantidade,0)),
+        retiradas: Utils.round3(state.movimentacoes.filter(m=>m.tipo==='Saida').reduce((n,m)=>n+m.quantidade,0)),
+        entradasPeriodo: Utils.round3(entries.reduce((n,m)=>n+m.quantidade,0)),
         entradasValor: Utils.sum(entries, m => m.quantidade * m.valorUnitario),
         retiradasPeriodo: withdrawals.quantidade,
         retiradasValor: withdrawals.valor,
@@ -360,5 +372,5 @@ const Reports = (function () {
     return '\uFEFF' + [headers, ...rows].map(row => row.map(escape).join(';')).join('\r\n');
   }
 
-  return { fleetGeneral, vehiclesReport, vehicleHistory, vehiclePeriodSummary, vehicleSummaries, warehouseReport, withdrawalsReport, maintenanceReport, fuelReport, oilReport, fullReport, toCsv };
+  return { fleetGeneral, vehiclesReport, vehicleHistory, vehiclePeriodSummary, vehicleSummaries, warehouseReport, withdrawalsReport, maintenanceReport, fuelReport, oilReport, fullReport, deletedPartsReport, toCsv };
 })();

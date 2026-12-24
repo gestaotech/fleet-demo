@@ -191,7 +191,7 @@ const Oil = (function () {
     if (origemExterna && (!Number.isFinite(valorUnitario) || valorUnitario <= 0)) errors.push('Não foi possível calcular o valor por litro do óleo externo.');
 
     if (pecaId) {
-      const peca = state.pecas.find(p => p.id === pecaId);
+      const peca = Warehouse.activePart(state, pecaId);
       if (!peca) errors.push('Óleo selecionado não encontrado no almoxarifado.');
       else if (!Number.isInteger(quantidade) || quantidade <= 0) {
         errors.push('Para retirar óleo do almoxarifado, a quantidade deve ser um número inteiro de litros.');
@@ -229,7 +229,7 @@ const Oil = (function () {
     }
     extrasEstoque.forEach((item, index) => {
       const id = Utils.normalizeText(item && item.pecaId);
-      const part = id ? Warehouse.findPart(state, id) : null;
+      const part = id ? Warehouse.activePart(state, id) : null;
       const qty = Utils.parseQuantidade(item && item.quantidade);
       if (!part) errors.push('Selecione uma peça cadastrada no almoxarifado na linha ' + (index + 1) + '.');
       if (!Number.isFinite(qty) || qty <= 0) errors.push('Informe uma quantidade válida para a peça do almoxarifado na linha ' + (index + 1) + '.');
@@ -406,6 +406,7 @@ const Oil = (function () {
     const ids = new Set([record.movimentacaoId, ...(record.extraMovimentacaoIds || [])].filter(Boolean));
     for (const movementId of ids) {
       const movement = (state.movimentacoes || []).find(m => m.id === movementId);
+      if (movement && Warehouse.findPart(state,movement.pecaId)?.exclusao) return {ok:false,errors:['Esta troca possui retirada de peça excluída, cujo histórico está preservado.']};
       const other = (state.trocasOleo || []).some(t => t.id !== id && (t.movimentacaoId === movementId || (t.extraMovimentacaoIds || []).includes(movementId)));
       const gasto = (state.gastosExternos || []).some(g => g.retiradaEstoque && (g.movimentacaoId === movementId || g.id === movement?.gastoExternoId));
       if (!movement || movement.tipo !== 'Saida' || movement.veiculoId !== record.veiculoId || (movement.manutencaoId || null) !== (record.manutencaoId || null) || other || gasto) {
@@ -486,3 +487,4 @@ const Oil = (function () {
     status, validate, create, createExternal, update, externalList, deleteExternal, remove, list, statusByVehicle, summary,
   };
 })();
+

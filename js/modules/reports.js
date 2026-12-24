@@ -11,6 +11,7 @@ const ReportScreens = (function () {
     { id: 'combustivel', label: 'Relatório de combustível', route: '#/relatorios/combustivel' },
     { id: 'trocas', label: 'Relatório de trocas de óleo', route: '#/relatorios/trocas-oleo' },
     { id: 'gastos', label: 'Relatório de gastos externos', route: '#/relatorios/gastos-externos' },
+    { id: 'exclusoes-pecas', label: 'Relatório de exclusões de peças', route: '#/relatorios/exclusoes-pecas' },
     { id: 'completo', label: 'Relatório completo', route: '#/relatorios/completo' },
   ];
 
@@ -180,7 +181,7 @@ const ReportScreens = (function () {
     reportPage(main, ctx, 'retiradas', 'Relatório de retiradas',
       'Saídas do almoxarifado. O valor usa o valor unitário vigente na data da retirada.',
       `${periodFields()}${vehicleSelect(ctx.state)}
-       <label class="field">Peça (código/descrição)${UI.searchInput('part', ctx.state, { name: 'pecaId', placeholder: 'Todas' })}</label>`,
+       <label class="field">Peça (código/descrição)${UI.searchInput('part', ctx.state, { name: 'pecaId', placeholder: 'Todas', incluirExcluidas:true })}</label>`,
       (f) => {
         const r = Reports.withdrawalsReport(ctx.state, f);
         return {
@@ -358,6 +359,31 @@ const ReportScreens = (function () {
       });
   }
 
+  function deletedParts(main, params, ctx) {
+    reportPage(main, ctx, 'exclusoes-pecas', 'Relatório de exclusões de peças',
+      'Histórico de peças retiradas do estoque ativo. O período corresponde à data da exclusão, e os movimentos anteriores são preservados.',
+      periodFields() + '<label class="field">Pesquisar<input type="search" name="termo" placeholder="Código, descrição, responsável ou motivo"></label>',
+      f => {
+        const rows = Reports.deletedPartsReport(ctx.state, f);
+        const date = p => new Date(p.exclusao.em).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'});
+        const vehicle = m => m.veiculoId ? (Vehicles.find(ctx.state,m.veiculoId)?.placa || m.veiculoId) : '—';
+        const summary = table([
+          {label:'Código'},{label:'Descrição'},{label:'Exclusão (data e hora)'},{label:'Responsável'},{label:'Motivo'},
+          {label:'Saldo na exclusão'},{label:'Valor unit. de ref.'},{label:'Movimentos'}
+        ],rows.map(p=>[esc(p.codigo),esc(p.descricao),esc(date(p)),esc(p.exclusao.responsavel),esc(p.exclusao.motivo),Utils.formatQuantity(p.exclusao.saldo),money(p.valorUnitario),String(p.movimentos.length)]),'Nenhuma exclusão no período.');
+        const detail = rows.map(p => '<section class="card report-section"><h2>'+esc(p.codigo+' — '+p.descricao)+'</h2>'+table([
+          {label:'Registro'},{label:'Data'},{label:'Tipo'},{label:'Quantidade'},{label:'Valor unit.'},{label:'Saldo após'},
+          {label:'Veículo'},{label:'Manutenção'},{label:'Responsável'},{label:'Observação'}
+        ],p.movimentos.map(m=>[esc(m.id),Utils.formatDate(m.data),esc(m.tipo),Utils.formatQuantity(m.quantidade),money(m.valorUnitario),Utils.formatQuantity(m.saldoApos),esc(vehicle(m)),esc(m.manutencaoId||'—'),esc(m.responsavel||'—'),esc(m.observacao||'—')]),'Sem movimentações antes da exclusão.')+'</section>').join('');
+        const csv = rows.flatMap(p => (p.movimentos.length ? p.movimentos : [null]).map(m => [
+          p.codigo,p.descricao,date(p),p.exclusao.responsavel,p.exclusao.usuarioId,p.exclusao.motivo,String(p.exclusao.saldo),p.valorUnitario,
+          m?.id||'',m?.data||'',m?.tipo||'',m?String(m.quantidade):'',m?.valorUnitario??'',m?String(m.saldoApos):'',m?vehicle(m):'',m?.manutencaoId||'',m?.responsavel||'',m?.observacao||''
+        ]));
+        return {html:'<section class="kpi-grid">'+kpi('Peças excluídas',rows.length)+kpi('Movimentações preservadas',rows.reduce((n,p)=>n+p.movimentos.length,0))+'</section><section class="card">'+summary+'</section>'+detail,
+          csv:{name:'relatorio-exclusoes-pecas',headers:['Código','Descrição','Exclusão','Responsável pela exclusão','ID do usuário','Motivo','Saldo na exclusão','Valor unitário de referência','Movimento','Data do movimento','Tipo','Quantidade','Valor unitário do movimento','Saldo após','Veículo','Manutenção','Responsável pelo movimento','Observação'],rows:csv}};
+      });
+  }
+
   function full(main, params, ctx) {
     reportPage(main, ctx, 'completo', 'Relatório completo',
       'O período filtra lançamentos pela data do evento; estoque e situação da frota são retratos atuais. Em Manutenções, o período seleciona pela data de entrada e o custo é o histórico integral de cada manutenção.',
@@ -442,5 +468,6 @@ const ReportScreens = (function () {
       });
   }
 
-  return { general, vehicles, warehouse, withdrawals, maintenances, fuel, oil, externalSpending, full };
+  return { general, vehicles, warehouse, withdrawals, maintenances, fuel, oil, externalSpending, full, deletedParts };
 })();
+

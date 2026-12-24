@@ -30,6 +30,7 @@ function setup() {
   };
   const Warehouse = {
     findPart: (state, id) => state.pecas.find(item => item.id === id) || null,
+    activePart(state, id) { const p = this.findPart(state,id); return p && !p.exclusao ? p : null; },
     balance(state, id) {
       return Utils.round2(state.movimentacoes.reduce((total, movement) => movement.pecaId !== id ? total : total + (movement.tipo === "Entrada" ? movement.quantidade : movement.tipo === "Saida" ? -movement.quantidade : movement.quantidade), 0));
     },

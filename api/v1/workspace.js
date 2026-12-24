@@ -38,6 +38,7 @@ const {
   colecoesAlteradas,
   modulosNecessarios,
   ajustesDaAlteracao,
+  processarExclusoesPecas,
   serializarCanonico,
 } = require("../../lib/workspace");
 
@@ -349,6 +350,7 @@ async function responderGravacao(req, res, sessao) {
     }
   }
 
+  const pecasExcluidas = processarExclusoesPecas(atual.state, novo, sessao);
   const codigosPecas = assignPartCodes(atual.state, novo);
   const invariantes = validarInvariantes(novo);
   if (invariantes.length) {
@@ -360,7 +362,7 @@ async function responderGravacao(req, res, sessao) {
     JSON.stringify(novo),
     sessao.usuario.id,
     base,
-    JSON.stringify({ colecoesAlteradas: alteradas, revisaoAnterior: base, ajustesRegistrados: ajustes.novos.map((m) => m.id) }),
+    JSON.stringify({ colecoesAlteradas: alteradas, revisaoAnterior: base, ajustesRegistrados: ajustes.novos.map((m) => m.id), pecasExcluidas: pecasExcluidas.map(p => p.id) }),
     hashIp(req),
     userAgent(req),
   ]);
@@ -373,7 +375,7 @@ async function responderGravacao(req, res, sessao) {
   }
 
   const podeLerPecas = sessao.permissoes.some(p => ["admin", "almoxarifado", "manutencao", "relatorios"].includes(p));
-  enviarDados(res, 200, { revision: Number(gravado[0].revision), ...(codigosPecas.length ? { codigosPecas } : {}), ...(podeLerPecas && novo.sequenciasPecas ? { sequenciasPecas: novo.sequenciasPecas } : {}) });
+  enviarDados(res, 200, { revision: Number(gravado[0].revision), ...(codigosPecas.length ? { codigosPecas } : {}), ...(pecasExcluidas.length ? { pecasExcluidas } : {}), ...(podeLerPecas && novo.sequenciasPecas ? { sequenciasPecas: novo.sequenciasPecas } : {}) });
 }
 
 async function handler(req, res) {
@@ -387,3 +389,4 @@ async function handler(req, res) {
 }
 
 module.exports = comErros(handler);
+

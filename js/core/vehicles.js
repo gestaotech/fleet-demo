@@ -159,6 +159,7 @@ const Vehicles = (function () {
       str('descricao','a descrição'); date('data','a data'); str('responsavel','o responsável'); str('motivo','o motivo',false);
       quantity('quantidade','a quantidade',Utils.parseInteger,1); quantity('valorUnitario','o valor unitário',Utils.parseMoney,0);
     } else if (type === 'retirada') {
+      if (Warehouse.findPart(state,r.pecaId)?.exclusao) return {ok:false,errors:['O histórico de peça excluída não pode ser alterado.']};
       if (linkedWithdrawal(state,id)) return {ok:false,errors:['Retirada vinculada a outra operação. Corrija o registro de origem.']};
       date('data','a data'); str('responsavel','o responsável'); str('observacao','a observação',false);
       quantity('quantidade','a quantidade',Utils.parseQuantidade,0.001); quantity('valorUnitario','o valor unitário',Utils.parseMoney,0);

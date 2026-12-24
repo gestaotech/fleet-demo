@@ -80,7 +80,7 @@
   function duplicates(parts, data, editingId) {
     const desc = tokens(data.descricao).filter(t => !stopwords.has(t)).sort().join(' ');
     const ref = normalize(data.codigoFabricante);
-    return parts.filter(p => p.id !== editingId && (
+    return parts.filter(p => !p.exclusao && p.id !== editingId && (
       (desc && tokens(p.descricao).filter(t => !stopwords.has(t)).sort().join(' ') === desc) ||
       (ref && normalize(p.codigoFabricante) === ref)
     ));

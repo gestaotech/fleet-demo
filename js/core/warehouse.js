@@ -9,6 +9,11 @@ const Warehouse = (function () {
     return state.pecas.find(p => p.id === id) || null;
   }
 
+  function activePart(state, id) {
+    const part = findPart(state, id);
+    return part && !part.exclusao ? part : null;
+  }
+
   /* Entrada soma; Saida subtrai; Ajuste já traz o sinal (positivo ou negativo) da correção. */
   function variacao(m) {
     if (m.tipo === 'Entrada') return m.quantidade;
@@ -35,7 +40,7 @@ const Warehouse = (function () {
   }
 
   function inventory(state) {
-    return state.pecas.map(p => {
+    return state.pecas.filter(p => !p.exclusao).map(p => {
       const saldo = balance(state, p.id);
       const entradas = state.movimentacoes.filter(m => m.pecaId === p.id && m.tipo === 'Entrada').reduce((a, m) => a + m.quantidade, 0);
       const retiradas = state.movimentacoes.filter(m => m.pecaId === p.id && m.tipo === 'Saida').reduce((a, m) => a + m.quantidade, 0);
@@ -148,23 +153,23 @@ const Warehouse = (function () {
 
   /* Alterar cadastro não altera movimentações nem valores já registrados. */
   function updatePart(state, id, data) {
-    const part = findPart(state, id);
-    if (!part) return { ok: false, errors: ['Peça não encontrada.'] };
+    const part = activePart(state, id);
+    if (!part) return { ok: false, errors: ['Peça não encontrada ou excluída.'] };
     const checked = validatePart(state, data, id);
     if (checked.errors.length) return { ok: false, errors: checked.errors };
     Object.assign(part, checked.value);
     return { ok: true, value: part };
   }
 
-  /* Peça com movimentações não é excluída: o saldo e o histórico de custos dependem dela. */
-  function deletePart(state, id) {
-    const part = findPart(state, id);
-    if (!part) return { ok: false, errors: ['Peça não encontrada.'] };
-    if (state.movimentacoes.some(m => m.pecaId === id)) {
-      return { ok: false, errors: ['Esta peça tem movimentações registradas e não pode ser excluída. Mantenha o cadastro para preservar o histórico.'] };
-    }
-    state.pecas.splice(state.pecas.indexOf(part), 1);
-    return { ok: true, value: part };
+  /* Exclusão lógica: mantém o cadastro e todas as referências históricas. */
+  function deletePart(state, id, motivo, usuario) {
+    const part = activePart(state, id);
+    if (!part) return { ok: false, errors: ['Peça não encontrada ou já excluída.'] };
+    const reason = Utils.normalizeText(motivo);
+    if (!usuario || !usuario.permissoes?.includes('admin')) return {ok:false,errors:['Somente administradores podem excluir peças.']};
+    if (!reason || reason.length > 500) return {ok:false,errors:['Informe o motivo da exclusão (até 500 caracteres).']};
+    part.exclusao = { motivo:reason, data:Utils.todayIso(), em:new Date().toISOString(), usuarioId:usuario.id, responsavel:usuario.nome, saldo:balance(state,id) };
+    return {ok:true,value:part};
   }
 
   /*
@@ -173,7 +178,7 @@ const Warehouse = (function () {
    */
   function validateAdjustment(state, data) {
     const errors = [];
-    const part = findPart(state, data.pecaId);
+    const part = activePart(state, data.pecaId);
     const novaQuantidade = Utils.parseQuantidade(data.novaQuantidade);
     const motivo = Utils.normalizeText(data.motivoAjuste);
     let delta = 0;
@@ -210,7 +215,7 @@ const Warehouse = (function () {
 
   function validateEntry(state, data) {
     const errors = [];
-    const part = findPart(state, data.pecaId);
+    const part = activePart(state, data.pecaId);
     const quantidade = Utils.parseInteger(data.quantidade);
     const valorUnitario = Utils.parseMoney(data.valorUnitario);
     const responsavel = Utils.normalizeText(data.responsavel);
@@ -273,7 +278,7 @@ const Warehouse = (function () {
 
   function validateWithdrawal(state, data) {
     const errors = [];
-    const part = findPart(state, data.pecaId);
+    const part = activePart(state, data.pecaId);
     const veiculo = Vehicles.find(state, data.veiculoId);
     const quantidade = Utils.parseQuantidade(data.quantidade);
     const responsavel = Utils.normalizeText(data.responsavel);
@@ -336,7 +341,7 @@ const Warehouse = (function () {
     if (!Utils.isValidDate(data.data)) errors.push('Informe a data da retirada.');
     if (!items.length) errors.push('Adicione ao menos uma peça à retirada.');
     items.forEach((item, index) => {
-      const part = findPart(state, item.pecaId);
+      const part = activePart(state, item.pecaId);
       const quantity = Utils.parseQuantidade(item.quantidade);
       if (!part) errors.push(`Selecione uma peça na linha ${index + 1}.`);
       if (!Number.isFinite(quantity) || quantity <= 0) errors.push(`Informe uma quantidade válida na linha ${index + 1}.`);
@@ -423,7 +428,7 @@ const Warehouse = (function () {
 
   /* Baixa vinculada a gasto externo: não exige veículo e não entra em custos de manutenção. */
   function registerSpendingWithdrawal(state, data) {
-    const part = findPart(state, data.pecaId);
+    const part = activePart(state, data.pecaId);
     const quantidade = Utils.parseQuantidade(data.quantidade);
     const responsavel = Utils.normalizeText(data.responsavel);
     const errors = [];
@@ -547,6 +552,7 @@ const Warehouse = (function () {
     const index = state.movimentacoes.findIndex(m => m.id === movementId && m.tipo === 'Saida');
     if (index < 0) return { ok: false, errors: ['Retirada não encontrada.'] };
     const movement = state.movimentacoes[index];
+    if (findPart(state,movement.pecaId)?.exclusao) return {ok:false,errors:['O histórico de peça excluída está preservado e não pode ser alterado.']};
     const gastoVinculado = (state.gastosExternos || []).some(g =>
       g.retiradaEstoque && (g.id === movement.gastoExternoId || g.movimentacaoId === movementId)
     );
@@ -589,9 +595,10 @@ const Warehouse = (function () {
   }
 
   return {
-    findPart, balance, isLowStock, inventory, filterInventory,
+    findPart, activePart, balance, isLowStock, inventory, filterInventory,
     validatePart, createPart, createParts, updatePart, deletePart, addEntry, addEntries, validateAdjustment, addAdjustment,
     validateWithdrawal, registerWithdrawal, registerWithdrawals, registerSpendingWithdrawal, listTools, createTool, loanTool, returnTool, registerExternalPart, registerExternalParts, updateExternalPart, deleteExternalPart,
     movementsOf, withdrawals, deleteWithdrawal, externalParts,
   };
 })();
+

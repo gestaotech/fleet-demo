@@ -56,6 +56,7 @@ const App = (function () {
     reportOil: ReportScreens.oil,
     reportExternalSpending: ReportScreens.externalSpending,
     reportFull: ReportScreens.full,
+    reportDeletedParts: ReportScreens.deletedParts,
   };
 
   /* Abas horizontais por módulo. Relatórios usam menu lateral próprio. */
@@ -100,7 +101,7 @@ const App = (function () {
     { id: 'veiculos', numero: '3', titulo: 'Veículos', texto: 'Cadastro da frota e histórico integrado de cada veículo.' },
     { id: 'manutencao', numero: '4', titulo: 'Manutenção de veículos', texto: 'Manutenções com quilometragem e controle de trocas de óleo.' },
     { id: 'combustivel', numero: '5', titulo: 'Combustível', texto: 'Abastecimentos, preço por litro, gastos e consumo médio.' },
-    { id: 'relatorios', numero: '6', titulo: 'Relatórios', texto: 'Nove relatórios, incluindo gastos externos, combustível e trocas de óleo.' },
+    { id: 'relatorios', numero: '6', titulo: 'Relatórios', texto: 'Relatórios operacionais e histórico de exclusões de peças.' },
   ];
 
   function currentUser() {
@@ -120,9 +121,11 @@ const App = (function () {
   }
 
 
-  function aplicarCodigosPecas(target, assigned, sequences) {
+  function aplicarCodigosPecas(target, assigned, sequences, archived) {
     if (!target) return;
     if (sequences) target.sequenciasPecas = cloneState(sequences);
+    const exclusions = new Map((archived || []).map(p => [p.id,p.exclusao]));
+    (target.pecas || []).forEach(p => { if (exclusions.has(p.id)) p.exclusao = cloneState(exclusions.get(p.id)); });
     if (!Array.isArray(assigned)) return;
     const codes = new Map(assigned.map(p => [p.id, p.codigo]));
     (target.pecas || []).forEach(p => { if (codes.has(p.id)) p.codigo = codes.get(p.id); });
@@ -144,8 +147,8 @@ const App = (function () {
         refreshBanner(); UI.toast(syncBanner, 'error'); return false;
       }
       if (result.ok) {
-        aplicarCodigosPecas(localSnapshot, result.codigosPecas, result.sequenciasPecas);
-        aplicarCodigosPecas(state, result.codigosPecas, result.sequenciasPecas);
+        aplicarCodigosPecas(localSnapshot, result.codigosPecas, result.sequenciasPecas, result.pecasExcluidas);
+        aplicarCodigosPecas(state, result.codigosPecas, result.sequenciasPecas, result.pecasExcluidas);
         revision = result.revision; baseState = cloneState(localSnapshot);
         syncBanner = ''; refreshBanner(); return true;
       }
@@ -171,7 +174,7 @@ const App = (function () {
           }
           const salvo = await Storage.save(mesclado.state, remoto.revision);
           if (salvo.ok) {
-            aplicarCodigosPecas(mesclado.state, salvo.codigosPecas, salvo.sequenciasPecas);
+            aplicarCodigosPecas(mesclado.state, salvo.codigosPecas, salvo.sequenciasPecas, salvo.pecasExcluidas);
             revision = salvo.revision; baseState = cloneState(mesclado.state);
             state = cloneState(mesclado.state);
             syncBanner = ''; refreshBanner();
@@ -549,3 +552,4 @@ const App = (function () {
 })();
 
 document.addEventListener('DOMContentLoaded', App.start);
+

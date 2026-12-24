@@ -51,7 +51,7 @@ const ExternalSpending = (function () {
     const checked = validate(data);
     if (checked.errors.length) return { ok: false, errors: checked.errors };
     if (data.retiradaEstoque) {
-      const part = Warehouse.findPart(state, data.pecaId);
+      const part = Warehouse.activePart(state, data.pecaId);
       if (!part) return { ok: false, errors: ['Selecione uma peça cadastrada no estoque.'] };
       if (!Number.isFinite(checked.value.quantidade) || checked.value.quantidade <= 0) return { ok: false, errors: ['Informe uma quantidade válida para retirar.'] };
       const gastoId = Utils.nextId('GEX', state.gastosExternos || [], 4);

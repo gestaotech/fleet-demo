@@ -9,6 +9,7 @@ const vm = require("node:vm");
 test("consumo médio considera somente ciclos tanque cheio concluídos no período", () => {
   const source = fs.readFileSync(path.join(__dirname, "../../js/core/fuel.js"), "utf8");
   const Utils = {
+    round3: v => Math.round(v*1000)/1000,
     round2: value => Math.round((Number(value) + Number.EPSILON) * 100) / 100,
     inPeriod(value, from, to) {
       const day = String(value || "").slice(0, 10);
@@ -36,6 +37,7 @@ test("consumo médio considera somente ciclos tanque cheio concluídos no perío
 test("relatório completo inclui peças externas das trocas e gastos externos sem somá-los duas vezes ao custo da frota", () => {
   const source = fs.readFileSync(path.join(__dirname, "../../js/core/reports.js"), "utf8");
   const Utils = {
+    round3: v => Math.round(v*1000)/1000,
     round2: value => Math.round((Number(value) + Number.EPSILON) * 100) / 100,
     sum: (items, selector) => items.reduce((sum, item) => sum + Number(selector(item) || 0), 0),
     inPeriod(value, from, to) {

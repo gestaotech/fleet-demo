@@ -19,12 +19,13 @@ const Search = (function () {
     return resolveIn(registros, Utils.normalizePlate(busca), v => Utils.normalizePlate(v.placa), () => '');
   }
 
-  function part(state, busca) {
+  function part(state, busca, options = {}) {
     const termo = Utils.searchKey(busca);
     if (!termo) return { id: null, count: 0 };
-    const exato = state.pecas.find(p => Utils.searchKey(p.codigo) === termo);
+    const registros = state.pecas.filter(p => options.incluirExcluidas || !p.exclusao);
+    const exato = registros.find(p => Utils.searchKey(p.codigo) === termo);
     if (exato) return { id: exato.id, count: 1 };
-    const matches = state.pecas.filter(p => PartsCatalog.matches(p, busca));
+    const matches = registros.filter(p => PartsCatalog.matches(p, busca));
     return { id: matches.length === 1 ? matches[0].id : null, count: matches.length };
   }
 
@@ -38,8 +39,9 @@ const Search = (function () {
   function partFilter(state, busca) {
     const texto = Utils.searchKey(busca);
     if (!texto || texto === 'todas' || texto === 'todos') return 'Todas';
-    return part(state, busca).id || busca;
+    return part(state, busca, {incluirExcluidas:true}).id || busca;
   }
 
   return { vehicle, part, vehicleFilter, partFilter };
 })();
+

@@ -102,13 +102,13 @@ const UI = (function () {
    */
   const SEARCH_NOUNS = { vehicle: 'veículo', part: 'peça' };
 
-  function searchItems(kind, state, apenasAtivos) {
+  function searchItems(kind, state, apenasAtivos, incluirExcluidas) {
     if (kind === 'vehicle') {
       return state.veiculos
         .filter(v => !apenasAtivos || v.situacao === 'Ativo')
         .map(v => ({ value: v.placa, label: `${v.marca}${v.situacao === 'Inativo' ? ' (inativo)' : ''}` }));
     }
-    return state.pecas.map(p => ({ value: p.codigo, label: `${p.descricao}${p.codigoFabricante ? ` — Ref. ${p.codigoFabricante}` : ''}${p.palavrasChave ? ` — ${p.palavrasChave}` : ''}` }));
+    return state.pecas.filter(p => incluirExcluidas || !p.exclusao).map(p => ({ value: p.codigo, label: `${p.descricao}${p.exclusao ? ' (excluída)' : ''}${p.codigoFabricante ? ` — Ref. ${p.codigoFabricante}` : ''}${p.palavrasChave ? ` — ${p.palavrasChave}` : ''}` }));
   }
 
   function searchText(kind, state, id) {
@@ -121,7 +121,7 @@ const UI = (function () {
   /* opts: { id, name (filtro lido pelo módulo), forField (campo oculto ligado), placeholder, value, required, apenasAtivos } */
   function searchInput(kind, state, opts = {}) {
     const listId = `${opts.id || opts.name || opts.forField}-list`;
-    const items = searchItems(kind, state, Boolean(opts.apenasAtivos));
+    const items = searchItems(kind, state, Boolean(opts.apenasAtivos), Boolean(opts.incluirExcluidas));
     const attrs = [
       opts.id ? `id="${esc(opts.id)}"` : '',
       opts.name ? `name="${esc(opts.name)}"` : '',

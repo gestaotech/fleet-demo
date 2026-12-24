@@ -50,6 +50,7 @@ const Router = (function () {
     { path: '/relatorios/combustivel', page: 'reportFuel' },
     { path: '/relatorios/trocas-oleo', page: 'reportOil' },
     { path: '/relatorios/gastos-externos', page: 'reportExternalSpending' },
+    { path: '/relatorios/exclusoes-pecas', page: 'reportDeletedParts' },
     { path: '/relatorios/completo', page: 'reportFull' },
   ];
 
@@ -103,3 +104,4 @@ const Router = (function () {
 
   return { ROUTES, normalizeHash, resolve, moduleOf };
 })();
+
