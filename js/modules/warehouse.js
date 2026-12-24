@@ -235,9 +235,14 @@ const WarehouseScreens = (function () {
         ${kpi('Estoque baixo', s.baixo, 'Saldo no mínimo ou abaixo')}
         ${kpi('Zeradas', s.zerado)}
       </section>
-      <section class="card">
+      <section class="card" aria-labelledby="stock-search-title">
+        <h2 id="stock-search-title">Pesquisar peças</h2>
         <div class="filter-bar">
-          <label class="field">Pesquisar peça ou palavras-chave<input type="search" id="stock-term" placeholder="Ex.: motor filtro, FLT-1001"></label>
+          <label class="field">Pesquisar por descrição, código ou palavras-chave
+            <input type="search" id="stock-term" placeholder="Ex.: motor filtro, FLT-1001, referência" autocomplete="off">
+          </label>
+          <label class="field">Data inicial do cadastro<input type="date" id="stock-from"></label>
+          <label class="field">Data final do cadastro<input type="date" id="stock-to"></label>
           <label class="field">Categoria
             <select id="stock-categoria"><option value="Todas">Todas</option>${Object.entries(PartsCatalog.categories).map(([key, label]) => option(key, label, '')).join('')}</select>
           </label>
@@ -264,7 +269,7 @@ const WarehouseScreens = (function () {
             </select>
           </label>
           <div class="field field-action">
-            <button type="button" class="btn btn-ghost" id="stock-clear">Limpar pesquisa</button>
+            <button type="button" class="btn btn-ghost" id="stock-clear" data-local-action>Limpar filtros</button>
           </div>
         </div>
         <p class="hint" id="stock-summary"></p>
@@ -274,11 +279,13 @@ const WarehouseScreens = (function () {
     const renderTable = () => {
       const termInput = main.querySelector('#stock-term');
       const term = termInput.value;
+      const from = main.querySelector('#stock-from').value;
+      const to = main.querySelector('#stock-to').value;
       const situacao = main.querySelector('#stock-situacao').value;
       const uso = main.querySelector('#stock-uso').value;
       const categoria = main.querySelector('#stock-categoria').value;
       const order = main.querySelector('#stock-order').value;
-      const filtered = Warehouse.filterInventory(rows, { termo: term, situacao, uso, categoria });
+      const filtered = Warehouse.filterInventory(rows, { termo: term, from, to, situacao, uso, categoria });
       if (order === 'az') {
         filtered.sort((a, b) => String(a.descricao || a.codigo).localeCompare(String(b.descricao || b.codigo), 'pt-BR', { sensitivity: 'base', numeric: true }));
       } else if (order === 'za') {
@@ -288,7 +295,7 @@ const WarehouseScreens = (function () {
         const position = new Map(rows.map((item, index) => [item.id, index]));
         filtered.sort((a, b) => position.get(b.id) - position.get(a.id));
       }
-      const filtrando = Boolean(Utils.normalizeText(term)) || situacao !== 'Todas' || uso !== 'Todos' || categoria !== 'Todas';
+      const filtrando = Boolean(Utils.normalizeText(term) || from || to) || situacao !== 'Todas' || uso !== 'Todos' || categoria !== 'Todas';
       main.querySelector('#stock-summary').textContent = filtrando
         ? `Exibindo ${filtered.length} de ${rows.length} peças para o filtro atual.`
         : `${rows.length} peças cadastradas.`;
@@ -317,12 +324,16 @@ const WarehouseScreens = (function () {
       );
     };
     main.querySelector('#stock-term').addEventListener('input', renderTable);
+    main.querySelector('#stock-from').addEventListener('change', renderTable);
+    main.querySelector('#stock-to').addEventListener('change', renderTable);
     main.querySelector('#stock-situacao').addEventListener('change', renderTable);
     main.querySelector('#stock-categoria').addEventListener('change', renderTable);
     main.querySelector('#stock-uso').addEventListener('change', renderTable);
     main.querySelector('#stock-order').addEventListener('change', renderTable);
     main.querySelector('#stock-clear').addEventListener('click', () => {
       main.querySelector('#stock-term').value = '';
+      main.querySelector('#stock-from').value = '';
+      main.querySelector('#stock-to').value = '';
       main.querySelector('#stock-situacao').value = 'Todas';
       main.querySelector('#stock-categoria').value = 'Todas';
       main.querySelector('#stock-uso').value = 'Todos';
@@ -916,11 +927,10 @@ const WarehouseScreens = (function () {
         .filter(e => {
           if (!termo) return true;
           const vehicle = Vehicles.find(ctx.state, e.veiculoId);
-          const searchable = Utils.searchKey([
+          return Utils.matchesSearchWords([
             e.id, e.descricao, e.veiculoId, vehicle ? vehicle.placa : '',
             e.manutencaoId, e.responsavel, e.motivo, e.fornecedor,
-          ].filter(Boolean).join(' '));
-          return termo.split(/\s+/).filter(Boolean).every(word => searchable.includes(word));
+          ], termo);
         })
         .map(e => {
           const vehicle = Vehicles.find(ctx.state, e.veiculoId);

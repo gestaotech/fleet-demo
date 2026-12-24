@@ -56,11 +56,16 @@ const Warehouse = (function () {
     });
   }
 
-  /* filtros: { termo, situacao: 'Todas'|'Baixo'|'Zerado', uso: 'Todos'|'Nova'|'Usada'|'Nova e usada' } */
+  /* filtros: { termo, from, to, situacao: 'Todas'|'Baixo'|'Zerado', uso: 'Todos'|'Nova'|'Usada'|'Nova e usada' } */
   function filterInventory(rows, filters = {}) {
     const termo = Utils.searchKey(filters.termo);
     return rows.filter(r => {
-      if (termo && !PartsCatalog.matches(r, termo)) return false;
+      const fields = [r.codigo, r.descricao, r.palavrasChave, r.codigoFabricante,
+        PartsCatalog.categories[PartsCatalog.categoryFor(r)], r.observacao];
+      // Mesma pesquisa livre das peças externas, sem perder os sinônimos do catálogo.
+      if (termo && !termo.split(/\s+/).every(word =>
+        Utils.matchesSearchWords(fields, word) || PartsCatalog.matches(r, word))) return false;
+      if ((filters.from || filters.to) && !Utils.inPeriod(r.dataEntrada, filters.from, filters.to)) return false;
       if (filters.categoria && filters.categoria !== 'Todas' && PartsCatalog.categoryFor(r) !== filters.categoria) return false;
       if (filters.situacao === 'Baixo' && !r.baixo) return false;
       if (filters.situacao === 'Zerado' && r.saldo > 0) return false;

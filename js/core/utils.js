@@ -157,6 +157,13 @@ const Utils = (function () {
       .toLowerCase();
   }
 
+  /* Pesquisa livre: todas as palavras devem aparecer, em qualquer ordem e em qualquer campo. */
+  function matchesSearchWords(fields, query) {
+    const words = searchKey(query).split(/\s+/).filter(Boolean);
+    const searchable = searchKey(fields.filter(v => v != null).join(' '));
+    return words.every(word => searchable.includes(word));
+  }
+
   function normalizePlate(value) {
     return String(value ?? '').toUpperCase().replace(/[\s-]/g, '');
   }
@@ -187,6 +194,6 @@ const Utils = (function () {
     formatMoney, formatDate, formatDateTime, formatQuantity, formatKm,
     parseMoney, parseInteger, parseDecimal, parseQuantidade, round3, nextId,
     addMonths, daysBetween,
-    normalizeText, normalizePlate, sameText, searchKey, inPeriod, sum, csvNumber,
+    normalizeText, normalizePlate, sameText, searchKey, matchesSearchWords, inPeriod, sum, csvNumber,
   };
 })();
