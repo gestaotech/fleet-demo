@@ -454,7 +454,7 @@ const Warehouse = (function () {
   }
 
   /* Peça de fora do almoxarifado: não altera saldo; entra apenas nos custos do veículo. */
-  function registerExternalPart(state, data, existingId = null) {
+  function registerExternalPart(state, data, existingId = null, independentId = false) {
     const errors = [];
     const existing = existingId ? (state.pecasExternas || []).find(item => item.id === existingId) : null;
     if (existingId && !existing) return { ok: false, errors: ['Peça externa não encontrada.'] };
@@ -478,7 +478,7 @@ const Warehouse = (function () {
     if (errors.length) return { ok: false, errors };
 
     const external = {
-      id: existing ? existing.id : Utils.nextId('EXT', state.pecasExternas, 3),
+      id: existing ? existing.id : (independentId ? `EXT-${crypto.randomUUID()}` : Utils.nextId('EXT', state.pecasExternas, 3)),
       veiculoId: veiculo.id,
       manutencaoId: manutencao ? manutencao.id : null,
       descricao,
@@ -495,6 +495,26 @@ const Warehouse = (function () {
       state.pecasExternas.push(external);
     }
     return { ok: true, value: external };
+  }
+
+  /* Prepara todas as peças antes de persistir: uma linha inválida rejeita o lote completo.
+   * Cada item é uma despesa independente e não cria peça nem movimento no estoque. */
+  function registerExternalParts(state, data) {
+    if (!Array.isArray(data.itens) || !data.itens.length) return {ok:false,errors:['Adicione ao menos uma peça externa.']};
+    const staged = {...state, pecasExternas:[...(state.pecasExternas || [])]};
+    const errors = [], created = [];
+    data.itens.forEach((item,index) => {
+      const result = registerExternalPart(staged, {
+        veiculoId:data.veiculoId, manutencaoId:data.manutencaoId, data:data.data, responsavel:data.responsavel,
+        descricao:item.descricao, quantidade:item.quantidade, valorUnitario:item.valorUnitario, motivo:item.motivo,
+      }, null, true);
+      if (result.ok) created.push(result.value);
+      else errors.push(...result.errors.map(message => `Peça ${index + 1}: ${message}`));
+    });
+    if (errors.length) return {ok:false,errors};
+    if (!Array.isArray(state.pecasExternas)) state.pecasExternas = [];
+    state.pecasExternas.push(...created);
+    return {ok:true,value:created};
   }
 
   function updateExternalPart(state, id, data) {
@@ -571,7 +591,7 @@ const Warehouse = (function () {
   return {
     findPart, balance, isLowStock, inventory, filterInventory,
     validatePart, createPart, createParts, updatePart, deletePart, addEntry, addEntries, validateAdjustment, addAdjustment,
-    validateWithdrawal, registerWithdrawal, registerWithdrawals, registerSpendingWithdrawal, listTools, createTool, loanTool, returnTool, registerExternalPart, updateExternalPart, deleteExternalPart,
+    validateWithdrawal, registerWithdrawal, registerWithdrawals, registerSpendingWithdrawal, listTools, createTool, loanTool, returnTool, registerExternalPart, registerExternalParts, updateExternalPart, deleteExternalPart,
     movementsOf, withdrawals, deleteWithdrawal, externalParts,
   };
 })();

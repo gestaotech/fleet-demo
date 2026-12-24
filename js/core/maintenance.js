@@ -118,6 +118,15 @@ const Maintenance = (function () {
     return result;
   }
 
+  function registerExternalParts(state, manutencaoId, data) {
+    const check = requireOpen(state, manutencaoId);
+    if (!check.ok) return check;
+    const result = Warehouse.registerExternalParts(state, {...data, veiculoId:check.value.veiculoId, manutencaoId});
+    if (!result.ok) return result;
+    result.value.forEach(part => check.value.historico.push(event(`Peça externa registrada: ${part.descricao} (${part.quantidade} un.).`)));
+    return result;
+  }
+
   function registerExpense(state, manutencaoId, data) {
     const check = requireOpen(state, manutencaoId);
     if (!check.ok) return check;
@@ -152,6 +161,6 @@ const Maintenance = (function () {
 
   return {
     STATUS, find, isOpen, hasOpen, open, start, conclude,
-    registerWithdrawal, registerExternalPart, registerExpense, list,
+    registerWithdrawal, registerExternalPart, registerExternalParts, registerExpense, list,
   };
 })();

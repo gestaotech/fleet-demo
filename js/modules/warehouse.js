@@ -113,6 +113,19 @@ const WarehouseScreens = (function () {
     });
   }
 
+  function externalPartFields(record = null) {
+    return `<label class="field full">Descrição da peça<input name="descricao" required placeholder="Ex.: Lâmpada de farol especial" value="${esc(record?.descricao || '')}"></label>
+      <label class="field">Quantidade<input name="quantidade" type="number" min="1" step="1" inputmode="numeric" required value="${esc(record?.quantidade ?? '')}"></label>
+      <label class="field">Valor unitário (R$)<input name="valorUnitario" inputmode="decimal" required placeholder="0,00" value="${esc(record ? moneyInput(record.valorUnitario) : '')}"></label>
+      <label class="field full">Motivo ou observação<input name="motivo" placeholder="Por que a peça não veio do almoxarifado?" value="${esc(record?.motivo || '')}"></label>`;
+  }
+  function externalPartRowHtml() {
+    return `<fieldset class="card form-grid full external-item-row">
+      <legend>Peça <span data-external-number></span></legend>
+      ${externalPartFields()}
+      <div class="form-actions full"><button type="button" class="btn btn-ghost btn-small" data-remove-external-item data-local-action>Remover peça</button></div>
+    </fieldset>`;
+  }
   function externalFormHtml(state, opts = {}) {
     const editing = opts.record || null;
     const fixed = opts.maintenance || null;
@@ -124,17 +137,15 @@ const WarehouseScreens = (function () {
          <label class="field">Manutenção vinculada (opcional)<select name="manutencaoId"><option value="">Sem manutenção vinculada</option>${openMaintenanceOptions(state, editing?.manutencaoId || '')}</select></label>`;
     return `
       <form class="card form-grid" data-form="external" novalidate>
-        <div class="form-errors full"></div>
+        <div class="form-errors full" role="alert"></div>
         ${vehicleField}
-        <label class="field full">Descrição da peça<input name="descricao" required placeholder="Ex.: Lâmpada de farol especial" value="${esc(editing?.descricao || '')}"></label>
-        <label class="field">Quantidade<input name="quantidade" type="number" min="1" step="1" inputmode="numeric" required value="${esc(editing?.quantidade ?? '')}"></label>
-        <label class="field">Valor unitário (R$)<input name="valorUnitario" inputmode="decimal" required placeholder="0,00" value="${esc(editing ? moneyInput(editing.valorUnitario) : '')}"></label>
+        ${editing ? externalPartFields(editing) : '<div class="full form-grid" data-external-items></div>'}
         <label class="field">Data de aquisição ou utilização<input name="data" type="date" required value="${esc(editing?.data || Utils.todayIso())}"></label>
         <label class="field">Responsável pela solicitação<input name="responsavel" required value="${esc(editing?.responsavel || '')}"></label>
-        <label class="field full">Motivo ou observação<input name="motivo" placeholder="Por que a peça não veio do almoxarifado?" value="${esc(editing?.motivo || '')}"></label>
         <div class="form-actions full">
-          <button class="btn btn-ghost" type="button" data-cancel-external>Cancelar</button>
-          <button class="btn btn-primary" type="submit">${editing ? 'Salvar alterações' : 'Registrar peça externa'}</button>
+          <button class="btn btn-ghost" type="button" data-cancel-external data-local-action>Cancelar</button>
+          ${editing ? '' : '<button class="btn btn-ghost" type="button" data-add-external-item data-local-action>+ Adicionar outra peça</button>'}
+          <button class="btn btn-primary" type="submit">${editing ? 'Salvar alterações' : 'Registrar peças externas'}</button>
         </div>
       </form>`;
   }
@@ -142,33 +153,70 @@ const WarehouseScreens = (function () {
   function bindExternalForm(form, ctx, opts = {}, onDone) {
     const syncSearch = UI.bindSearchFields(form, ctx.state);
     if (!opts.maintenance) bindVehicleMaintenanceFilter(form);
-    form.addEventListener('submit', event => {
+    const items = form.querySelector('[data-external-items]');
+    const add = form.querySelector('[data-add-external-item]');
+    const button = form.querySelector('button[type="submit"]');
+    const errors = form.querySelector('.form-errors');
+    let pending = null, sending = false;
+    function updateRows() {
+      const rows = [...items.querySelectorAll('.external-item-row')];
+      rows.forEach((row,index) => {
+        row.querySelector('[data-external-number]').textContent = index + 1;
+        row.querySelector('[data-remove-external-item]').disabled = rows.length === 1;
+      });
+    }
+    function addRow() {
+      const wrapper = document.createElement('div');
+      wrapper.innerHTML = externalPartRowHtml();
+      const row = wrapper.firstElementChild;
+      items.appendChild(row);
+      row.querySelector('[data-remove-external-item]').addEventListener('click', () => {
+        if (pending || sending || items.querySelectorAll('.external-item-row').length <= 1) return;
+        row.remove(); updateRows();
+      });
+      updateRows();
+    }
+    if (items && add) {
+      add.addEventListener('click', () => { if (!pending && !sending) addRow(); });
+      addRow();
+    }
+    form.addEventListener('submit', async event => {
       event.preventDefault();
-      if (form.dataset.sending === 'true') return;
-      form.dataset.sending = 'true';
-      const button = form.querySelector('button[type="submit"]');
-      button.disabled = true;
-      syncSearch();
-      const data = readForm(form);
-      const result = opts.maintenance
-        ? Maintenance.registerExternalPart(ctx.state, opts.maintenance.id, data)
-        : (opts.record
+      if (sending) return;
+      if (!pending) {
+        syncSearch();
+        const data = readForm(form);
+        if (items) data.itens = [...items.querySelectorAll('.external-item-row')].map(row =>
+          Object.fromEntries(['descricao','quantidade','valorUnitario','motivo'].map(name => [name,row.querySelector(`[name="${name}"]`).value])));
+        const result = opts.record
           ? Warehouse.updateExternalPart(ctx.state, opts.record.id, data)
-          : Warehouse.registerExternalPart(ctx.state, data));
-      if (!result.ok) {
-        UI.showErrors(form.querySelector('.form-errors'), result.errors);
-        form.dataset.sending = '';
+          : opts.maintenance
+            ? Maintenance.registerExternalParts(ctx.state, opts.maintenance.id, data)
+            : Warehouse.registerExternalParts(ctx.state, data);
+        if (!result.ok) { UI.showErrors(errors,result.errors); return; }
+        pending = result.value;
+        // Se a confirmação falhar, o mesmo lote pode ser reenviado sem criar registros duplicados.
+        form.querySelectorAll('input, select, textarea, button:not([type="submit"])').forEach(control => {control.disabled = true;});
+      }
+      errors.innerHTML = '';
+      sending = true;
+      button.disabled = true;
+      button.textContent = 'Salvando…';
+      let ok = false;
+      try { ok = await ctx.save(); } catch (error) { /* Reenvio do mesmo lote. */ }
+      if (!ok) {
+        sending = false;
         button.disabled = false;
+        button.textContent = 'Tentar salvar novamente';
+        UI.showErrors(errors,['Não foi possível confirmar a gravação. Tente salvar os mesmos registros novamente. Em caso de conflito, siga o aviso do sistema.']);
         return;
       }
-      ctx.save().then(ok => {
-        if (!ok) return;
-        ctx.toast(opts.record ? 'Peça externa atualizada.' : 'Peça externa registrada. O saldo do almoxarifado não foi alterado.');
-        onDone(result.value);
-      });
+      const count = Array.isArray(pending) ? pending.length : 1;
+      ctx.toast(opts.record ? 'Peça externa atualizada.' : `${count} ${count === 1 ? 'peça externa registrada' : 'peças externas registradas'}. O saldo do almoxarifado não foi alterado.`);
+      if (form.isConnected) onDone(pending);
     });
     const cancel = form.querySelector('[data-cancel-external]');
-    if (cancel) cancel.addEventListener('click', () => onDone(null));
+    if (cancel) cancel.addEventListener('click', () => {if (!pending && !sending) onDone(null);});
   }
 
   function stock(main, params, ctx) {
@@ -827,7 +875,7 @@ const WarehouseScreens = (function () {
     main.innerHTML = `
       ${pageHeader('Peças externas', 'Cadastre peças que não estavam disponíveis no almoxarifado e pesquise os registros na mesma tela. Peças externas não alteram o saldo do estoque.')}
       <section class="card" aria-labelledby="external-register-title">
-        <h2 id="external-register-title">Cadastrar peça</h2>
+        <h2 id="external-register-title">Cadastrar peças</h2>
         <div id="external-form-slot"></div>
       </section>
       <section class="card" aria-labelledby="external-search-title">
@@ -865,7 +913,7 @@ const WarehouseScreens = (function () {
             e.id, e.descricao, e.veiculoId, vehicle ? vehicle.placa : '',
             e.manutencaoId, e.responsavel, e.motivo, e.fornecedor,
           ].filter(Boolean).join(' '));
-          return searchable.includes(termo);
+          return termo.split(/\s+/).filter(Boolean).every(word => searchable.includes(word));
         })
         .map(e => {
           const vehicle = Vehicles.find(ctx.state, e.veiculoId);
