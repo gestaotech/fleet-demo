@@ -135,6 +135,71 @@ const Reports = (function () {
     return eventos;
   }
 
+  /* Consulta de peças utilizadas por veículo, independente do resumo mensal.
+   * Saídas de estoque já vinculadas a trocas aparecem uma só vez; peças externas
+   * adicionais de uma troca ficam na própria troca, não em pecasExternas. */
+  function vehiclePartsHistory(state, veiculoId, filters = {}) {
+    if (!veiculoId) return [];
+    const rows = [];
+    const oilChanges = (state.trocasOleo || []).filter(t => t.veiculoId === veiculoId);
+    const oilByMovement = new Map();
+    for (const t of oilChanges) {
+      for (const id of [t.movimentacaoId, ...(t.extraMovimentacaoIds || [])].filter(Boolean)) oilByMovement.set(id,t);
+    }
+    for (const m of (state.movimentacoes || [])) {
+      if (m.tipo !== 'Saida' || m.veiculoId !== veiculoId) continue;
+      const part = Warehouse.findPart(state,m.pecaId);
+      const oil = oilByMovement.get(m.id);
+      rows.push({
+        id:m.id, tipo:'retirada', data:m.data, codigo:part?.codigo || m.pecaId,
+        descricao:part?.descricao || m.pecaId, part, origem:oil ? 'Almoxarifado · troca de óleo' : 'Almoxarifado',
+        quantidade:m.quantidade, unidade:oil?.movimentacaoId === m.id ? 'L' : 'un.',
+        valorUnitario:m.valorUnitario, manutencaoId:m.manutencaoId || oil?.manutencaoId,
+        responsavel:m.responsavel, observacao:m.observacao, trocaId:oil?.id, trocaOrigem:oil?.origem,
+      });
+    }
+    for (const e of (state.pecasExternas || [])) {
+      if (e.veiculoId !== veiculoId) continue;
+      rows.push({
+        id:e.id, tipo:'externa', data:e.data, codigo:e.codigo || '', descricao:e.descricao,
+        origem:'Peça externa', quantidade:e.quantidade, unidade:'un.', valorUnitario:e.valorUnitario,
+        manutencaoId:e.manutencaoId, responsavel:e.responsavel, observacao:e.motivo, fornecedor:e.fornecedor,
+      });
+    }
+    for (const t of oilChanges) {
+      // Óleo sem uma retirada vinculada é um lançamento próprio (externo ou legado).
+      if (!t.movimentacaoId && t.especificacao) {
+        rows.push({
+          id:t.id, tipo:'oleo', data:t.data, codigo:'', descricao:t.especificacao,
+          origem:t.origem === 'Externo' ? 'Óleo externo · troca de óleo' : 'Óleo · troca de óleo',
+          quantidade:t.quantidade, unidade:'L', valorUnitario:t.valorUnitario,
+          manutencaoId:t.manutencaoId, responsavel:t.responsavel, observacao:t.observacao || t.motivo,
+          fornecedor:t.fornecedor, trocaId:t.id, trocaOrigem:t.origem,
+        });
+      }
+      for (const [index, item] of (t.pecasExtras || []).entries()) {
+        if (!item?.descricao) continue;
+        rows.push({
+          id:t.id + '-externa-' + (index + 1), tipo:'extra-oleo', data:t.data,
+          codigo:item.codigo || '', descricao:item.descricao, origem:'Peça externa · troca de óleo',
+          quantidade:item.quantidade, unidade:'un.', valorUnitario:item.valorUnitario,
+          manutencaoId:t.manutencaoId, responsavel:t.responsavel, observacao:item.motivo || item.observacao || t.observacao,
+          fornecedor:item.fornecedor || t.fornecedor, trocaId:t.id, trocaOrigem:t.origem,
+        });
+      }
+    }
+    const term = Utils.searchKey(filters.termo);
+    return rows.filter(r => Utils.inPeriod(r.data, filters.from, filters.to)).filter(r => {
+      if (!term) return true;
+      const maintenance = r.manutencaoId ? Maintenance.find(state,r.manutencaoId) : null;
+      const fields = [r.id,r.codigo,r.descricao,r.origem,r.part?.palavrasChave,r.part?.codigoFabricante,
+        r.part?.observacao,r.manutencaoId,maintenance?.veiculoId === veiculoId ? maintenance.descricaoProblema : '',
+        r.responsavel,r.observacao,r.fornecedor,r.trocaId];
+      return term.split(/\s+/).every(word => Utils.matchesSearchWords(fields,word) || (r.part && PartsCatalog.matches(r.part,word)));
+    }).map(r => ({...r, valorTotal:Utils.round2(Number(r.quantidade) * Number(r.valorUnitario))}))
+      .sort((a,b) => b.data.localeCompare(a.data) || String(b.id).localeCompare(String(a.id)));
+  }
+
   /* Itens de custo (retiradas, peças externas ou despesas) de um veículo, já filtrados pelo período. */
   function eventoCustos(state, veiculoId, tipo, period) {
     const porTipo = {
@@ -372,5 +437,5 @@ const Reports = (function () {
     return '\uFEFF' + [headers, ...rows].map(row => row.map(escape).join(';')).join('\r\n');
   }
 
-  return { fleetGeneral, vehiclesReport, vehicleHistory, vehiclePeriodSummary, vehicleSummaries, warehouseReport, withdrawalsReport, maintenanceReport, fuelReport, oilReport, fullReport, deletedPartsReport, toCsv };
+  return { fleetGeneral, vehiclesReport, vehicleHistory, vehiclePartsHistory, vehiclePeriodSummary, vehicleSummaries, warehouseReport, withdrawalsReport, maintenanceReport, fuelReport, oilReport, fullReport, deletedPartsReport, toCsv };
 })();

@@ -405,44 +405,18 @@ const VehicleScreens = (function () {
           'Nenhuma manutenção registrada para este veículo.',
         )}
       </section>
-      <section class="card">
-        <h2>Peças retiradas do almoxarifado (todas as datas)</h2>
-        ${table(
-          [{ label: 'Data' }, { label: 'Peça' }, { label: 'Qtd.', align: 'right' }, { label: 'Valor unit.', align: 'right' },
-            { label: 'Total', align: 'right' }, { label: 'Manutenção' }, { label: 'Responsável' }, { label: 'Ações' }],
-          costs.retiradas.map(m => {
-            const part = Warehouse.findPart(ctx.state, m.pecaId);
-            return [
-              Utils.formatDate(m.data),
-              esc(part ? part.descricao : m.pecaId),
-              String(m.quantidade),
-              Utils.formatMoney(m.valorUnitario),
-              Utils.formatMoney(m.quantidade * m.valorUnitario),
-              m.manutencaoId ? esc(m.manutencaoId) : 'Retirada direta',
-              esc(m.responsavel),
-              recordActions(ctx, vehicle.id, 'retirada', m.id),
-            ];
-          }),
-          'Nenhuma peça do almoxarifado retirada para este veículo.',
-        )}
-      </section>
-      <section class="card">
-        <h2>Peças adquiridas fora do almoxarifado (todas as datas)</h2>
-        ${table(
-          [{ label: 'Data' }, { label: 'Descrição' }, { label: 'Qtd.', align: 'right' }, { label: 'Valor unit.', align: 'right' },
-            { label: 'Total', align: 'right' }, { label: 'Manutenção' }, { label: 'Motivo' }, { label: 'Ações' }],
-          costs.externas.map(e => [
-            Utils.formatDate(e.data),
-            esc(e.descricao),
-            String(e.quantidade),
-            Utils.formatMoney(e.valorUnitario),
-            Utils.formatMoney(e.quantidade * e.valorUnitario),
-            e.manutencaoId ? esc(e.manutencaoId) : '—',
-            esc(e.motivo || '—'),
-            recordActions(ctx, vehicle.id, 'externa', e.id),
-          ]),
-          'Nenhuma peça externa registrada para este veículo.',
-        )}
+      <section class="card" aria-labelledby="v-parts-title">
+        <h2 id="v-parts-title">Peças utilizadas no veículo</h2>
+        <div class="filter-bar">
+          <label class="field">Pesquisar por peça, código, manutenção ou responsável
+            <input type="search" id="v-parts-search" placeholder="Ex.: filtro óleo, código ou manutenção" autocomplete="off">
+          </label>
+          <label class="field">Data inicial<input type="date" id="v-parts-from"></label>
+          <label class="field">Data final<input type="date" id="v-parts-to"></label>
+          <div class="field-action"><button type="button" class="btn btn-ghost" id="v-parts-clear" data-local-action>Limpar filtros</button></div>
+        </div>
+        <p id="v-parts-info" class="hint" role="status"></p>
+        <div id="v-parts-table"></div>
       </section>
       <section class="card">
         <h2>Outras despesas de manutenção (todas as datas)</h2>
@@ -551,6 +525,45 @@ const VehicleScreens = (function () {
       ctx.toast('Histórico completo exibido.');
     });
     renderHistorico();
+    // O filtro de peças não altera o histórico mensal nem os totais do veículo.
+    const partSearch = main.querySelector('#v-parts-search');
+    const partFrom = main.querySelector('#v-parts-from');
+    const partTo = main.querySelector('#v-parts-to');
+    const renderParts = () => {
+      const rows = Reports.vehiclePartsHistory(ctx.state, vehicle.id, {termo:partSearch.value,from:partFrom.value,to:partTo.value});
+      const permissions = ctx.user?.permissoes || [];
+      main.querySelector('#v-parts-info').textContent = rows.length + (rows.length === 1 ? ' registro encontrado.' : ' registros encontrados.');
+      main.querySelector('#v-parts-table').innerHTML = table(
+        [{label:'Data'},{label:'Peça / código'},{label:'Origem'},{label:'Qtd.',align:'right'},{label:'Valor unit.',align:'right'},
+          {label:'Total',align:'right'},{label:'Manutenção'},{label:'Responsável'},{label:'Observação'},{label:'Ações'}],
+        rows.map(r => {
+          let maintenance = r.manutencaoId ? esc(r.manutencaoId) : 'Sem vínculo';
+          if (r.manutencaoId && permissions.includes('manutencao')) maintenance = '<a class="link" href="#/manutencao/' + encodeURIComponent(r.manutencaoId) + '">' + esc(r.manutencaoId) + '</a>';
+          let actions = ['retirada','externa'].includes(r.tipo) ? recordActions(ctx,vehicle.id,r.tipo,r.id) : '—';
+          if (r.tipo === 'retirada' && r.part?.exclusao) actions = '<span class="muted small">Histórico preservado</span>';
+          if (r.trocaId && permissions.includes('manutencao')) {
+            const route = r.trocaOrigem === 'Externo' ? 'oleo-externo' : 'oleo';
+            const link = '<a class="link" href="#/manutencao/' + route + '/' + encodeURIComponent(r.trocaId) + '/editar">Ver troca de óleo</a>';
+            actions = actions === '—' ? link : actions + ' ' + link;
+          }
+          return [
+            Utils.formatDate(r.data),esc(r.descricao) + (r.codigo ? '<div class="muted small">' + esc(r.codigo) + '</div>' : ''),
+            esc(r.origem),Utils.formatQuantity(r.quantidade) + ' ' + esc(r.unidade),Utils.formatMoney(r.valorUnitario),
+            Utils.formatMoney(r.valorTotal),maintenance,esc(r.responsavel || '—'),esc(r.observacao || '—'),actions,
+          ];
+        }),
+        'Nenhuma peça corresponde à pesquisa e ao período neste veículo.',
+      );
+    };
+    partSearch.addEventListener('input',renderParts);
+    partFrom.addEventListener('change',renderParts);
+    partTo.addEventListener('change',renderParts);
+    main.querySelector('#v-parts-clear').addEventListener('click',() => {
+      partSearch.value = ''; partFrom.value = ''; partTo.value = '';
+      renderParts(); partSearch.focus?.();
+    });
+    renderParts();
+
     bindRecordActions(main,vehicle,ctx);
 
     const crlvSlot = main.querySelector('#v-crlv');
