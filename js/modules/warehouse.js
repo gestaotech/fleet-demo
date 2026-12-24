@@ -318,7 +318,7 @@ const WarehouseScreens = (function () {
             r.situacaoUso === 'Nova' ? UI.badge('Nova', 'ok') : (r.situacaoUso === 'Usada' ? UI.badge('Usada', 'muted') : UI.badge('Nova e usada', 'info')),
             esc(r.observacao || '—'),
           ],
-          footer: `<a class="link" href="#/almoxarifado/estoque/${esc(r.id)}">Movimentações</a><a class="link" href="#/almoxarifado/estoque/${esc(r.id)}/editar">Editar</a>`,
+          footer: `<a class="link" href="#/almoxarifado/estoque/${esc(r.id)}">Movimentações</a><a class="link" href="#/almoxarifado/estoque/${esc(r.id)}/codigo">Editar código</a><a class="link" href="#/almoxarifado/estoque/${esc(r.id)}/editar">Editar</a>`,
         })),
         filtrando ? 'Nenhuma peça corresponde à pesquisa ou aos filtros informados.' : 'Nenhuma peça cadastrada.',
       );
@@ -484,6 +484,70 @@ const WarehouseScreens = (function () {
       ctx.toast(confirmed.length === 1 ? 'Peça cadastrada: ' + confirmed[0] : confirmed.length + ' peças cadastradas.');
       if (form.isConnected) ctx.go('#/almoxarifado/estoque');
     });
+  }
+
+  function partCodeForm(main, params, ctx) {
+    const part = Warehouse.activePart(ctx.state, params.id);
+    if (!part) {
+      main.innerHTML = `${pageHeader('Peça não encontrada ou excluída')}<p><a class="link" href="#/almoxarifado/estoque">Voltar ao estoque</a></p>`;
+      return;
+    }
+    main.innerHTML = `
+      ${pageHeader('Editar código da peça', part.descricao)}
+      <form class="card form-grid" id="part-code-form" novalidate>
+        <div class="form-errors full" id="part-code-errors" role="alert"></div>
+        <div class="field"><span>Código atual</span><strong>${esc(part.codigo)}</strong></div>
+        <label class="field">Novo código<input name="codigo" id="part-code" maxlength="100" required autocomplete="off" value="${esc(part.codigo)}"></label>
+        <p class="hint full">Apenas o código será alterado. O saldo, o histórico de movimentações e os outros dados da peça permanecem os mesmos.</p>
+        <div class="form-actions full">
+          <a class="btn btn-ghost" href="#/almoxarifado/estoque">Cancelar</a>
+          <button class="btn btn-primary" type="submit">Salvar código</button>
+        </div>
+      </form>`;
+    const form = main.querySelector('#part-code-form');
+    const input = form.querySelector('#part-code');
+    const submit = form.querySelector('button[type="submit"]');
+    const errors = main.querySelector('#part-code-errors');
+    let pending = null, sending = false;
+    input.addEventListener('input', () => {
+      UI.showErrors(errors, Warehouse.validatePartCode(ctx.state,input.value,part.id).errors);
+    });
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (sending) return;
+      if (!pending) {
+        const current = Warehouse.activePart(ctx.state,part.id);
+        if (!current) { UI.showErrors(errors,['Peça não encontrada ou excluída.']); return; }
+        const previous = current.codigo;
+        const result = Warehouse.updatePartCode(ctx.state,part.id,input.value);
+        if (!result.ok) { UI.showErrors(errors,result.errors); return; }
+        if (previous === result.value.codigo) { ctx.go('#/almoxarifado/estoque'); return; }
+        pending = {previous,value:result.value,codigo:result.value.codigo};
+      }
+      sending = true; input.disabled = true; submit.disabled = true;
+      UI.showErrors(errors,[]);
+      let ok = false;
+      try { ok = await ctx.save(); } catch (error) { /* Sem confirmação, preserve a operação para reenvio. */ }
+      sending = false;
+      if (ok) {
+        ctx.toast('Código da peça atualizado.');
+        if (form.isConnected !== false) ctx.go('#/almoxarifado/estoque');
+        return;
+      }
+      const error = ctx.lastSaveError;
+      const rejected = ['CODIGO_PECA_DUPLICADO','CODIGO_PECA_INVALIDO','CATEGORIA_INVALIDA','ESTADO_INVALIDO','SEM_PERMISSAO','PECA_EXCLUIDA'].includes(error?.code);
+      if (rejected) {
+        const current = Warehouse.findPart(ctx.state,part.id);
+        if (current === pending.value && current.codigo === pending.codigo) current.codigo = pending.previous;
+        pending = null; input.disabled = false;
+        UI.showErrors(errors,[error.message || 'O servidor recusou o código informado.']);
+      } else {
+        UI.showErrors(errors,['Não foi possível confirmar a gravação. Tente salvar novamente ou recarregue para verificar o código.']);
+      }
+      submit.disabled = false;
+    });
+    input.focus?.();
+    input.select?.();
   }
 
   function partForm(main, params, ctx) {
@@ -749,7 +813,7 @@ const WarehouseScreens = (function () {
     const movements = Warehouse.movementsOf(ctx.state, part.id).reverse();
     main.innerHTML = `
       ${pageHeader(`${part.codigo} – ${part.descricao}`, `Valor unitário de referência: ${money(part.valorUnitario)} · Estoque mínimo: ${part.estoqueMinimo}`,
-        part.exclusao ? '' : `<a class="btn btn-ghost" href="#/almoxarifado/estoque/${esc(part.id)}/editar">Editar cadastro</a>`)}
+        part.exclusao ? '' : `<a class="btn btn-ghost" href="#/almoxarifado/estoque/${esc(part.id)}/codigo">Editar código</a> <a class="btn btn-ghost" href="#/almoxarifado/estoque/${esc(part.id)}/editar">Editar cadastro</a>`)}
       <section class="kpi-grid">
         ${kpi(part.exclusao ? 'Saldo na exclusão' : 'Saldo atual', saldo, part.exclusao ? 'Peça excluída do estoque ativo' : saldo <= part.estoqueMinimo ? 'Abaixo ou no mínimo' : 'Dentro do esperado')}
         ${kpi('Movimentações', movements.length)}
@@ -1285,7 +1349,7 @@ const WarehouseScreens = (function () {
 
   return {
     externalSpending, externalSpendingForm,
-    stock, partForm, entryForm, partHistory, withdrawals, tools: toolsScreen, external, usedParts,
+    stock, partForm, partCodeForm, entryForm, partHistory, withdrawals, tools: toolsScreen, external, usedParts,
     withdrawalFormHtml, bindWithdrawalForm, externalFormHtml, bindExternalForm, openMaintenanceOptions,
   };
 })();

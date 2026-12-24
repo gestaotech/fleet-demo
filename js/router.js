@@ -17,6 +17,7 @@ const Router = (function () {
     { path: '/almoxarifado/estoque/novo', page: 'partForm' },
     { path: '/almoxarifado/estoque/entrada', page: 'entryForm' },
     { path: '/almoxarifado/estoque/:id/editar', page: 'partForm' },
+    { path: '/almoxarifado/estoque/:id/codigo', page: 'partCodeForm' },
     { path: '/almoxarifado/estoque/:id', page: 'partHistory' },
     { path: '/almoxarifado/retiradas', page: 'warehouseWithdrawals' },
     { path: '/almoxarifado/ferramentas', page: 'warehouseTools' },

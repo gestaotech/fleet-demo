@@ -74,6 +74,25 @@ const Warehouse = (function () {
     });
   }
 
+  function validatePartCode(state, codigoInformado, editingId) {
+    const codigo = Utils.normalizeText(codigoInformado);
+    const existing = editingId ? findPart(state, editingId) : null;
+    const errors = [];
+    if (!codigo) errors.push('Informe o código da peça.');
+    else if (codigo !== existing?.codigo && codigo.length > 100) errors.push('O código da peça deve ter no máximo 100 caracteres.');
+    else if (state.pecas.some(p => p.id !== editingId && Utils.sameText(p.codigo, codigo))) errors.push('Já existe uma peça com este código.');
+    return {errors,value:codigo};
+  }
+
+  function updatePartCode(state, id, codigoInformado) {
+    const part = activePart(state,id);
+    if (!part) return {ok:false,errors:['Peça não encontrada ou excluída.']};
+    const checked = validatePartCode(state,codigoInformado,id);
+    if (checked.errors.length) return {ok:false,errors:checked.errors};
+    part.codigo = checked.value;
+    return {ok:true,value:part};
+  }
+
   function validatePart(state, data, editingId) {
     const errors = [];
     const automatico = !editingId && (data.codigoAutomatico === true || data.codigoAutomatico === 'true');
@@ -86,9 +105,7 @@ const Warehouse = (function () {
     const dataEntrada = data.dataEntrada;
 
     if ((automatico || categoria) && !PartsCatalog.validCategory(categoria)) errors.push('Selecione uma categoria válida.');
-    if (!codigo) errors.push('Informe o código da peça.');
-    else if (codigo !== existente?.codigo && codigo.length > 100) errors.push('O código da peça deve ter no máximo 100 caracteres.');
-    else if (state.pecas.some(p => p.id !== editingId && Utils.sameText(p.codigo, codigo))) errors.push('Já existe uma peça com este código.');
+    errors.push(...validatePartCode(state,codigo,editingId).errors);
     if (!descricao) errors.push('Informe a descrição da peça.');
     if (!Number.isFinite(valorUnitario)) errors.push('Informe um valor unitário válido (zero ou maior).');
     if (!Number.isFinite(estoqueMinimo)) errors.push('Informe o estoque mínimo como número inteiro (zero ou maior).');
@@ -601,7 +618,7 @@ const Warehouse = (function () {
 
   return {
     findPart, activePart, balance, isLowStock, inventory, filterInventory,
-    validatePart, createPart, createParts, updatePart, deletePart, addEntry, addEntries, validateAdjustment, addAdjustment,
+    validatePart, validatePartCode, updatePartCode, createPart, createParts, updatePart, deletePart, addEntry, addEntries, validateAdjustment, addAdjustment,
     validateWithdrawal, registerWithdrawal, registerWithdrawals, registerSpendingWithdrawal, listTools, createTool, loanTool, returnTool, registerExternalPart, registerExternalParts, updateExternalPart, deleteExternalPart,
     movementsOf, withdrawals, deleteWithdrawal, externalParts,
   };

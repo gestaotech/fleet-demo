@@ -26,6 +26,7 @@ const App = (function () {
     adminSettings: AdminScreens.settings,
     warehouseStock: WarehouseScreens.stock,
     partForm: WarehouseScreens.partForm,
+    partCodeForm: WarehouseScreens.partCodeForm,
     entryForm: WarehouseScreens.entryForm,
     partHistory: WarehouseScreens.partHistory,
     warehouseWithdrawals: WarehouseScreens.withdrawals,
