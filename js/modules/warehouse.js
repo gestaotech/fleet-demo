@@ -492,7 +492,7 @@ const WarehouseScreens = (function () {
       return;
     }
     main.innerHTML = `
-      ${pageHeader('Códigos das peças','Edite os códigos de peças cadastradas, individualmente ou em lote, sem alterar o estoque ou o histórico.')}
+      ${pageHeader('Códigos das peças','Edite os códigos de peças cadastradas, individualmente ou em lote, inclusive códigos já em uso, sem alterar o estoque ou o histórico.')}
       <section class="card">
         <div class="filter-bar">
           <label class="field">Pesquisar peça ou código<input type="search" id="admin-code-search" autocomplete="off" placeholder="Código, descrição, referência ou palavras-chave"></label>
@@ -557,7 +557,7 @@ const WarehouseScreens = (function () {
     save.addEventListener('click',async()=>{
       if (sending) return;
       if (!pending) {
-        const result = Warehouse.updatePartCodes(ctx.state,[...drafts].map(([id,codigo])=>({id,codigo})));
+        const result = Warehouse.updatePartCodes(ctx.state,[...drafts].map(([id,codigo])=>({id,codigo})),true);
         if (!result.ok) { UI.showErrors(errors,result.errors); return; }
         if (!result.value.length) { drafts.clear();render();return; }
         pending = result.value;
@@ -596,7 +596,7 @@ const WarehouseScreens = (function () {
         <div class="form-errors full" id="part-code-errors" role="alert"></div>
         <div class="field"><span>Código atual</span><strong>${esc(part.codigo)}</strong></div>
         <label class="field">Novo código<input name="codigo" id="part-code" maxlength="100" required autocomplete="off" value="${esc(part.codigo)}"></label>
-        <p class="hint full">Apenas o código será alterado. O saldo, o histórico de movimentações e os outros dados da peça permanecem os mesmos.</p>
+        <p class="hint full">Apenas o código será alterado. O saldo, o histórico de movimentações e os outros dados da peça permanecem os mesmos. ${ctx.user?.permissoes?.includes('admin') ? 'Como ADM, você pode usar um código que já está em uso.' : ''}</p>
         <div class="form-actions full">
           <a class="btn btn-ghost" href="#/almoxarifado/estoque">Cancelar</a>
           <button class="btn btn-primary" type="submit">Salvar código</button>
@@ -608,7 +608,7 @@ const WarehouseScreens = (function () {
     const errors = main.querySelector('#part-code-errors');
     let pending = null, sending = false;
     input.addEventListener('input', () => {
-      UI.showErrors(errors, Warehouse.validatePartCode(ctx.state,input.value,part.id).errors);
+      UI.showErrors(errors, Warehouse.validatePartCode(ctx.state,input.value,part.id,ctx.user?.permissoes?.includes('admin')).errors);
     });
     form.addEventListener('submit', async event => {
       event.preventDefault();
@@ -617,7 +617,7 @@ const WarehouseScreens = (function () {
         const current = Warehouse.activePart(ctx.state,part.id);
         if (!current) { UI.showErrors(errors,['Peça não encontrada ou excluída.']); return; }
         const previous = current.codigo;
-        const result = Warehouse.updatePartCode(ctx.state,part.id,input.value);
+        const result = Warehouse.updatePartCode(ctx.state,part.id,input.value,ctx.user?.permissoes?.includes('admin'));
         if (!result.ok) { UI.showErrors(errors,result.errors); return; }
         if (previous === result.value.codigo) { ctx.go('#/almoxarifado/estoque'); return; }
         pending = {previous,value:result.value,codigo:result.value.codigo};
@@ -698,7 +698,7 @@ const WarehouseScreens = (function () {
       const candidates = PartsCatalog.duplicates(ctx.state.pecas, { descricao: desc.value, codigoFabricante: manufacturer.value }, editing?.id);
       const duplicateCode = Utils.normalizeText(codeField.value) && ctx.state.pecas.some(p => p.id !== editing.id && Utils.sameText(p.codigo, codeField.value));
       const warningText = candidates.length ? 'Possível cadastro duplicado: ' + candidates.slice(0, 5).map(p => p.codigo + ' – ' + p.descricao).join('; ') + '. Confira antes de cadastrar.' : '';
-      warning.textContent = [duplicateCode ? 'Este código já está em uso.' : '', warningText].filter(Boolean).join(' ');
+      warning.textContent = [duplicateCode ? (ctx.user?.permissoes?.includes('admin') ? 'Este código já está em uso; a correção pelo ADM é permitida.' : 'Este código já está em uso.') : '', warningText].filter(Boolean).join(' ');
     }
     desc.addEventListener('input', updateSuggestion);
     category.addEventListener('change', () => { categoryEdited = true; updateSuggestion(); });
@@ -716,7 +716,7 @@ const WarehouseScreens = (function () {
       const dadosAjuste = ajustar ? { ...data, pecaId: editing.id } : data;
       if (ajustar) {
         const erros = [
-          ...Warehouse.validatePart(ctx.state, data, editing.id).errors,
+          ...Warehouse.validatePart(ctx.state, data, editing.id, ctx.user?.permissoes?.includes('admin')).errors,
           ...Warehouse.validateAdjustment(ctx.state, dadosAjuste).errors,
         ];
         if (!data.senhaAdmin) erros.push('Informe sua senha de administrador para registrar o ajuste.');
@@ -732,7 +732,7 @@ const WarehouseScreens = (function () {
       }
       const previousPart = { ...Warehouse.findPart(ctx.state, editing.id) };
       let adjustmentId = null;
-      const result = Warehouse.updatePart(ctx.state, editing.id, data);
+      const result = Warehouse.updatePart(ctx.state, editing.id, data, ctx.user?.permissoes?.includes('admin'));
       if (!result.ok) {
         UI.showErrors(main.querySelector('#form-errors'), result.errors);
         return;

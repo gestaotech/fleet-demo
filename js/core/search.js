@@ -19,13 +19,34 @@ const Search = (function () {
     return resolveIn(registros, Utils.normalizePlate(busca), v => Utils.normalizePlate(v.placa), () => '');
   }
 
-  function part(state, busca, options = {}) {
+  function partLabels(registros) {
+    const counts = new Map();
+    for (const p of registros) {
+      const key = Utils.searchKey(p.codigo);
+      counts.set(key,(counts.get(key) || 0)+1);
+    }
+    return new Map(registros.map(p => [p.id, counts.get(Utils.searchKey(p.codigo)) > 1
+      ? p.codigo + ' — ' + p.descricao + ' [' + p.id + ']' : p.codigo]));
+  }
+
+  function partLabel(part, registros) {
+    return partLabels(registros).get(part.id) || part.codigo;
+  }
+
+  function partMatches(state, busca, options = {}) {
     const termo = Utils.searchKey(busca);
-    if (!termo) return { id: null, count: 0 };
+    if (!termo) return [];
     const registros = state.pecas.filter(p => options.incluirExcluidas || !p.exclusao);
-    const exato = registros.find(p => Utils.searchKey(p.codigo) === termo);
-    if (exato) return { id: exato.id, count: 1 };
-    const matches = registros.filter(p => PartsCatalog.matches(p, busca));
+    const exact = registros.filter(p => Utils.searchKey(p.codigo) === termo);
+    if (exact.length) return exact;
+    const labels = partLabels(registros);
+    const selected = registros.filter(p => Utils.searchKey(labels.get(p.id)) === termo);
+    if (selected.length === 1) return selected;
+    return registros.filter(p => PartsCatalog.matches(p,busca));
+  }
+
+  function part(state, busca, options = {}) {
+    const matches = partMatches(state,busca,options);
     return { id: matches.length === 1 ? matches[0].id : null, count: matches.length };
   }
 
@@ -39,9 +60,10 @@ const Search = (function () {
   function partFilter(state, busca) {
     const texto = Utils.searchKey(busca);
     if (!texto || texto === 'todas' || texto === 'todos') return 'Todas';
-    return part(state, busca, {incluirExcluidas:true}).id || busca;
+    const matches = partMatches(state,busca,{incluirExcluidas:true});
+    return matches.length > 1 ? matches.map(p=>p.id) : matches[0]?.id || busca;
   }
 
-  return { vehicle, part, vehicleFilter, partFilter };
+  return { vehicle, part, partLabel, partLabels, vehicleFilter, partFilter };
 })();
 

@@ -354,7 +354,7 @@ async function responderGravacao(req, res, sessao) {
   }
 
   const pecasExcluidas = processarExclusoesPecas(atual.state, novo, sessao);
-  const codigosPecas = assignPartCodes(atual.state, novo);
+  const codigosPecas = assignPartCodes(atual.state, novo, sessao.permissoes.includes("admin"));
   const invariantes = validarInvariantes(novo);
   if (invariantes.length) {
     throw new ApiError(422, "ESTADO_INVALIDO", invariantes[0], { erros: invariantes });

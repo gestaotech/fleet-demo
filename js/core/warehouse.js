@@ -74,20 +74,20 @@ const Warehouse = (function () {
     });
   }
 
-  function validatePartCode(state, codigoInformado, editingId) {
+  function validatePartCode(state, codigoInformado, editingId, allowDuplicate = false) {
     const codigo = Utils.normalizeText(codigoInformado);
     const existing = editingId ? findPart(state, editingId) : null;
     const errors = [];
     if (!codigo) errors.push('Informe o código da peça.');
     else if (codigo !== existing?.codigo && codigo.length > 100) errors.push('O código da peça deve ter no máximo 100 caracteres.');
-    else if (state.pecas.some(p => p.id !== editingId && Utils.sameText(p.codigo, codigo))) errors.push('Já existe uma peça com este código.');
+    else if (codigo !== existing?.codigo && !(existing && allowDuplicate) && state.pecas.some(p => p.id !== editingId && Utils.sameText(p.codigo, codigo))) errors.push('Já existe uma peça com este código.');
     return {errors,value:codigo};
   }
 
-  function updatePartCode(state, id, codigoInformado) {
+  function updatePartCode(state, id, codigoInformado, allowDuplicate = false) {
     const part = activePart(state,id);
     if (!part) return {ok:false,errors:['Peça não encontrada ou excluída.']};
-    const checked = validatePartCode(state,codigoInformado,id);
+    const checked = validatePartCode(state,codigoInformado,id,allowDuplicate);
     if (checked.errors.length) return {ok:false,errors:checked.errors};
     part.codigo = checked.value;
     return {ok:true,value:part};
@@ -95,7 +95,7 @@ const Warehouse = (function () {
 
   /* Aplica as alterações de código em conjunto. A unicidade é verificada no estado final,
    * permitindo trocar os códigos entre peças sem criar uma duplicidade intermediária. */
-  function updatePartCodes(state, edits) {
+  function updatePartCodes(state, edits, allowDuplicate = false) {
     if (!Array.isArray(edits) || !edits.length) return {ok:false,errors:['Informe pelo menos um código para alterar.']};
     const byId = new Map((state.pecas || []).map(p => [p.id,p]));
     const draft = new Map(), errors = [];
@@ -107,12 +107,13 @@ const Warehouse = (function () {
       if (!code || code.length > 100) { errors.push('Informe um código válido (até 100 caracteres) para ' + part.descricao + '.'); continue; }
       draft.set(part.id,code);
     }
-    const used = new Map();
-    for (const part of byId.values()) {
-      const code = draft.has(part.id) ? draft.get(part.id) : part.codigo;
-      const key = Utils.normalizeText(code).toLowerCase();
-      if (key && used.has(key)) errors.push('Código ' + code + ' repetido: ' + used.get(key).descricao + ' e ' + part.descricao + '.');
-      if (key) used.set(key,part);
+    if (!allowDuplicate) {
+      for (const [id,code] of draft) {
+        if (code === byId.get(id).codigo) continue;
+        if ([...byId.values()].some(p => p.id !== id && Utils.sameText(draft.has(p.id) ? draft.get(p.id) : p.codigo,code))) {
+          errors.push('Código ' + code + ' já está em uso.');
+        }
+      }
     }
     if (errors.length) return {ok:false,errors};
     const result = [];
@@ -125,7 +126,7 @@ const Warehouse = (function () {
     return {ok:true,value:result};
   }
 
-  function validatePart(state, data, editingId) {
+  function validatePart(state, data, editingId, allowDuplicate = false) {
     const errors = [];
     const automatico = !editingId && (data.codigoAutomatico === true || data.codigoAutomatico === 'true');
     const existente = editingId ? findPart(state, editingId) : null;
@@ -137,7 +138,7 @@ const Warehouse = (function () {
     const dataEntrada = data.dataEntrada;
 
     if ((automatico || categoria) && !PartsCatalog.validCategory(categoria)) errors.push('Selecione uma categoria válida.');
-    errors.push(...validatePartCode(state,codigo,editingId).errors);
+    errors.push(...validatePartCode(state,codigo,editingId,allowDuplicate).errors);
     if (!descricao) errors.push('Informe a descrição da peça.');
     if (!Number.isFinite(valorUnitario)) errors.push('Informe um valor unitário válido (zero ou maior).');
     if (!Number.isFinite(estoqueMinimo)) errors.push('Informe o estoque mínimo como número inteiro (zero ou maior).');
@@ -206,10 +207,10 @@ const Warehouse = (function () {
   }
 
   /* Alterar cadastro não altera movimentações nem valores já registrados. */
-  function updatePart(state, id, data) {
+  function updatePart(state, id, data, allowDuplicate = false) {
     const part = activePart(state, id);
     if (!part) return { ok: false, errors: ['Peça não encontrada ou excluída.'] };
-    const checked = validatePart(state, data, id);
+    const checked = validatePart(state, data, id, allowDuplicate);
     if (checked.errors.length) return { ok: false, errors: checked.errors };
     Object.assign(part, checked.value);
     return { ok: true, value: part };
@@ -627,7 +628,7 @@ const Warehouse = (function () {
       .filter(m => m.tipo === 'Saida')
       .filter(m => Utils.inPeriod(m.data, filters.from, filters.to))
       .filter(m => !filters.veiculoId || filters.veiculoId === 'Todos' || m.veiculoId === filters.veiculoId)
-      .filter(m => !filters.pecaId || filters.pecaId === 'Todas' || m.pecaId === filters.pecaId)
+      .filter(m => !filters.pecaId || filters.pecaId === 'Todas' || (Array.isArray(filters.pecaId) ? filters.pecaId.includes(m.pecaId) : m.pecaId === filters.pecaId))
       .map(m => {
         const part = findPart(state, m.pecaId);
         return {

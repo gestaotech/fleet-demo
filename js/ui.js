@@ -108,14 +108,16 @@ const UI = (function () {
         .filter(v => !apenasAtivos || v.situacao === 'Ativo')
         .map(v => ({ value: v.placa, label: `${v.marca}${v.situacao === 'Inativo' ? ' (inativo)' : ''}` }));
     }
-    return state.pecas.filter(p => incluirExcluidas || !p.exclusao).map(p => ({ value: p.codigo, label: `${p.descricao}${p.exclusao ? ' (excluída)' : ''}${p.codigoFabricante ? ` — Ref. ${p.codigoFabricante}` : ''}${p.palavrasChave ? ` — ${p.palavrasChave}` : ''}` }));
+    const parts = state.pecas.filter(p => incluirExcluidas || !p.exclusao);
+    const labels = Search.partLabels(parts);
+    return parts.map(p => ({ value: labels.get(p.id), label: `${p.descricao}${p.exclusao ? ' (excluída)' : ''}${p.codigoFabricante ? ` — Ref. ${p.codigoFabricante}` : ''}${p.palavrasChave ? ` — ${p.palavrasChave}` : ''}` }));
   }
 
   function searchText(kind, state, id) {
     if (!id) return '';
     const registro = kind === 'vehicle' ? Vehicles.find(state, id) : Warehouse.findPart(state, id);
     if (!registro) return '';
-    return kind === 'vehicle' ? registro.placa : registro.codigo;
+    return kind === 'vehicle' ? registro.placa : Search.partLabel(registro,state.pecas.filter(p=>!p.exclusao));
   }
 
   /* opts: { id, name (filtro lido pelo módulo), forField (campo oculto ligado), placeholder, value, required, apenasAtivos } */

@@ -97,14 +97,14 @@ test("quantidades e valores inválidos são bloqueados", () => {
   assert.ok(validarEstado(negativo).some((m) => /Valor inválido na despesa/.test(m)));
 });
 
-test("identificadores duplicados e código de peça repetido são bloqueados", () => {
+test("identificadores duplicados são bloqueados; código de peça repetido não invalida estado salvo", () => {
   const estado = estadoDemo();
   estado.veiculos.push(clonar(estado.veiculos[0]));
   assert.ok(validarEstado(estado).some((m) => /Identificador duplicado em veiculos/.test(m)));
 
   const codigo = estadoDemo();
   codigo.pecas[1].codigo = codigo.pecas[0].codigo.toUpperCase();
-  assert.ok(validarEstado(codigo).some((m) => /Código de peça duplicado/.test(m)));
+  assert.deepEqual(validarEstado(codigo), []);
 });
 
 test("colecoesAlteradas identifica apenas as coleções realmente modificadas", () => {
