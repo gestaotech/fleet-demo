@@ -24,6 +24,7 @@ const App = (function () {
     adminUserForm: AdminScreens.userForm,
     adminData: AdminScreens.dataPage,
     adminSettings: AdminScreens.settings,
+    adminPartCodes: WarehouseScreens.adminPartCodes,
     warehouseStock: WarehouseScreens.stock,
     partForm: WarehouseScreens.partForm,
     partCodeForm: WarehouseScreens.partCodeForm,
@@ -66,6 +67,7 @@ const App = (function () {
       { label: 'Visão geral', href: '#/admin' },
       { label: 'Usuários e permissões', href: '#/admin/usuarios' },
       { label: 'Parâmetros', href: '#/admin/parametros' },
+      { label: 'Códigos das peças', href: '#/admin/codigos-pecas' },
       { label: 'Administração do Sistema', href: '#/admin/dados' },
     ],
     almoxarifado: [

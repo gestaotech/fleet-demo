@@ -12,6 +12,7 @@ const Router = (function () {
     { path: '/admin/usuarios/:id', page: 'adminUserForm' },
     { path: '/admin/dados', page: 'adminData' },
     { path: '/admin/parametros', page: 'adminSettings' },
+    { path: '/admin/codigos-pecas', page: 'adminPartCodes' },
     { path: '/almoxarifado', redirect: '/almoxarifado/estoque' },
     { path: '/almoxarifado/estoque', page: 'warehouseStock' },
     { path: '/almoxarifado/estoque/novo', page: 'partForm' },

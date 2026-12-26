@@ -228,7 +228,7 @@ const WarehouseScreens = (function () {
     };
     main.innerHTML = `
       ${pageHeader('Estoque de peças', 'Saldos calculados a partir das entradas e retiradas registradas.',
-        `<a class="btn btn-ghost" href="#/almoxarifado/estoque/entrada">Registrar entrada</a>
+        `${ctx.user?.permissoes?.includes("admin") ? '<a class="btn btn-ghost" href="#/admin/codigos-pecas">Editar códigos (ADM)</a> ' : ''}<a class="btn btn-ghost" href="#/almoxarifado/estoque/entrada">Registrar entrada</a>
          <a class="btn btn-primary" href="#/almoxarifado/estoque/novo">Nova peça</a>`)}
       <section class="kpi-grid">
         ${kpi('Peças cadastradas', s.pecas)}
@@ -484,6 +484,104 @@ const WarehouseScreens = (function () {
       ctx.toast(confirmed.length === 1 ? 'Peça cadastrada: ' + confirmed[0] : confirmed.length + ' peças cadastradas.');
       if (form.isConnected) ctx.go('#/almoxarifado/estoque');
     });
+  }
+
+  function adminPartCodes(main, params, ctx) {
+    if (!ctx.user?.permissoes?.includes('admin')) {
+      main.innerHTML = pageHeader('Acesso restrito','Somente administradores podem acessar a edição em lote.');
+      return;
+    }
+    main.innerHTML = `
+      ${pageHeader('Códigos das peças','Edite os códigos de peças cadastradas, individualmente ou em lote, sem alterar o estoque ou o histórico.')}
+      <section class="card">
+        <div class="filter-bar">
+          <label class="field">Pesquisar peça ou código<input type="search" id="admin-code-search" autocomplete="off" placeholder="Código, descrição, referência ou palavras-chave"></label>
+          <div class="field-action"><button type="button" class="btn btn-ghost" id="admin-code-clear" data-local-action>Limpar pesquisa</button></div>
+        </div>
+        <p class="hint" id="admin-code-count" role="status"></p>
+        <div class="form-errors" id="admin-code-errors" role="alert"></div>
+        <div id="admin-code-table"></div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-ghost" id="admin-code-prev" data-local-action>Anterior</button>
+          <span id="admin-code-page" class="hint"></span>
+          <button type="button" class="btn btn-ghost" id="admin-code-next" data-local-action>Próxima</button>
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-ghost" id="admin-code-discard" data-local-action>Descartar alterações</button>
+          <button type="button" class="btn btn-primary" id="admin-code-save" data-local-action>Salvar códigos</button>
+        </div>
+      </section>`;
+    const get = selector => main.querySelector(selector);
+    const search = get('#admin-code-search'), list = get('#admin-code-table');
+    const errors = get('#admin-code-errors'), save = get('#admin-code-save');
+    const discard = get('#admin-code-discard'), prev = get('#admin-code-prev'), next = get('#admin-code-next');
+    const drafts = new Map();
+    const pageSize = 50;
+    let page = 0, pending = null, sending = false;
+    const countDrafts = () => {
+      get('#admin-code-count').textContent = drafts.size + (drafts.size === 1 ? ' alteração pendente.' : ' alterações pendentes.');
+      save.disabled = sending || (!pending && !drafts.size);
+      discard.disabled = sending || Boolean(pending) || !drafts.size;
+    };
+    const render = () => {
+      const term = search.value;
+      const parts = (ctx.state.pecas || []).filter(p=>!p.exclusao)
+        .filter(p=>!term || Utils.matchesSearchWords([p.codigo,p.descricao,p.codigoFabricante,p.palavrasChave,p.observacao,drafts.get(p.id)],term) || PartsCatalog.matches(p,term))
+        .sort((a,b)=>String(a.descricao || '').localeCompare(String(b.descricao || ''),'pt-BR',{sensitivity:'base',numeric:true}));
+      const pages = Math.max(1,Math.ceil(parts.length/pageSize));
+      page = Math.min(Math.max(0,page),pages-1);
+      list.innerHTML = table([{label:'Peça'},{label:'Código atual'},{label:'Novo código'}],
+        parts.slice(page*pageSize,(page+1)*pageSize).map(p=>[
+          esc(p.descricao || '—'),esc(pending?.find(e=>e.id===p.id)?.anterior ?? p.codigo),
+          '<input type="text" data-admin-part-code="'+esc(p.id)+'" aria-label="Novo código de '+esc(p.descricao || p.codigo)+'" maxlength="100" autocomplete="off" value="'+esc(drafts.has(p.id)?drafts.get(p.id):p.codigo)+'" '+(pending||sending?'disabled':'')+'>',
+        ]),'Nenhuma peça ativa encontrada.');
+      get('#admin-code-page').textContent = 'Página '+(page+1)+' de '+pages+' · '+parts.length+' peças';
+      prev.disabled = page===0; next.disabled = page>=pages-1;
+      countDrafts();
+    };
+    list.addEventListener('input',event=>{
+      const field = event.target.closest('[data-admin-part-code]');
+      if (!field || sending || pending) return;
+      const id = field.dataset.adminPartCode;
+      const part = Warehouse.activePart(ctx.state,id);
+      if (!part) return;
+      if (field.value === part.codigo) drafts.delete(id);
+      else drafts.set(id,field.value);
+      UI.showErrors(errors,[]); countDrafts();
+    });
+    search.addEventListener('input',()=>{page=0;render();});
+    get('#admin-code-clear').addEventListener('click',()=>{search.value='';page=0;render();search.focus?.();});
+    prev.addEventListener('click',()=>{page--;render();});
+    next.addEventListener('click',()=>{page++;render();});
+    discard.addEventListener('click',()=>{if(!pending&&!sending){drafts.clear();UI.showErrors(errors,[]);render();}});
+    save.addEventListener('click',async()=>{
+      if (sending) return;
+      if (!pending) {
+        const result = Warehouse.updatePartCodes(ctx.state,[...drafts].map(([id,codigo])=>({id,codigo})));
+        if (!result.ok) { UI.showErrors(errors,result.errors); return; }
+        if (!result.value.length) { drafts.clear();render();return; }
+        pending = result.value;
+      }
+      sending=true; UI.showErrors(errors,[]);render();
+      let ok=false;
+      try { ok=await ctx.save(); } catch (error) { /* Reenvie a mesma alteração sem aplicar duas vezes. */ }
+      sending=false;
+      if (ok) {
+        ctx.toast(pending.length+' código(s) atualizado(s).');
+        drafts.clear();pending=null;render();return;
+      }
+      const error=ctx.lastSaveError;
+      if (['CODIGO_PECA_DUPLICADO','CODIGO_PECA_INVALIDO','CATEGORIA_INVALIDA','ESTADO_INVALIDO','SEM_PERMISSAO','PECA_EXCLUIDA'].includes(error?.code)) {
+        for (const edit of pending) {
+          const p=Warehouse.activePart(ctx.state,edit.id);
+          if (p && p.codigo===edit.codigo) p.codigo=edit.anterior;
+        }
+        pending=null;
+        UI.showErrors(errors,[error.message || 'O servidor recusou os códigos.']);
+      } else UI.showErrors(errors,['Não foi possível confirmar a gravação. Tente salvar novamente ou recarregue para conferir os códigos.']);
+      render();
+    });
+    render();
   }
 
   function partCodeForm(main, params, ctx) {
@@ -1349,7 +1447,7 @@ const WarehouseScreens = (function () {
 
   return {
     externalSpending, externalSpendingForm,
-    stock, partForm, partCodeForm, entryForm, partHistory, withdrawals, tools: toolsScreen, external, usedParts,
+    stock, adminPartCodes, partForm, partCodeForm, entryForm, partHistory, withdrawals, tools: toolsScreen, external, usedParts,
     withdrawalFormHtml, bindWithdrawalForm, externalFormHtml, bindExternalForm, openMaintenanceOptions,
   };
 })();

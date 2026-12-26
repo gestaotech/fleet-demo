@@ -39,6 +39,8 @@ const {
   modulosNecessarios,
   ajustesDaAlteracao,
   processarExclusoesPecas,
+  alteracoesExclusivasCodigoPecas,
+  podeEditarCodigosSemAlmoxarifado,
   serializarCanonico,
 } = require("../../lib/workspace");
 
@@ -206,6 +208,7 @@ async function responderGravacao(req, res, sessao) {
   for (const modulo of modulosNecessarios(alteradas)) {
     if (!MODULOS.includes(modulo) || !sessao.permissoes.includes(modulo)) {
       const colecoesNegadas = alteradas.filter((c) => COLECAO_MODULO[c] === modulo);
+      if (modulo === "almoxarifado" && podeEditarCodigosSemAlmoxarifado(atual.state, novo, sessao.permissoes, colecoesNegadas)) continue;
       // Tentativas negadas também ficam registradas: são sinal relevante de uso indevido.
       await registrarAuditoria({
         acao: "ESTADO_NEGADO",
@@ -362,7 +365,7 @@ async function responderGravacao(req, res, sessao) {
     JSON.stringify(novo),
     sessao.usuario.id,
     base,
-    JSON.stringify({ colecoesAlteradas: alteradas, revisaoAnterior: base, ajustesRegistrados: ajustes.novos.map((m) => m.id), pecasExcluidas: pecasExcluidas.map(p => p.id) }),
+    JSON.stringify({ colecoesAlteradas: alteradas, revisaoAnterior: base, ajustesRegistrados: ajustes.novos.map((m) => m.id), pecasExcluidas: pecasExcluidas.map(p => p.id), codigosPecasAlterados: alteracoesExclusivasCodigoPecas(atual.state, novo) || [] }),
     hashIp(req),
     userAgent(req),
   ]);

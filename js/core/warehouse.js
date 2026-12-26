@@ -93,6 +93,38 @@ const Warehouse = (function () {
     return {ok:true,value:part};
   }
 
+  /* Aplica as alterações de código em conjunto. A unicidade é verificada no estado final,
+   * permitindo trocar os códigos entre peças sem criar uma duplicidade intermediária. */
+  function updatePartCodes(state, edits) {
+    if (!Array.isArray(edits) || !edits.length) return {ok:false,errors:['Informe pelo menos um código para alterar.']};
+    const byId = new Map((state.pecas || []).map(p => [p.id,p]));
+    const draft = new Map(), errors = [];
+    for (const edit of edits) {
+      const part = byId.get(edit?.id);
+      if (!part || part.exclusao) { errors.push('Peça não encontrada ou excluída.'); continue; }
+      if (draft.has(part.id)) { errors.push('Peça repetida na alteração.'); continue; }
+      const code = Utils.normalizeText(edit.codigo);
+      if (!code || code.length > 100) { errors.push('Informe um código válido (até 100 caracteres) para ' + part.descricao + '.'); continue; }
+      draft.set(part.id,code);
+    }
+    const used = new Map();
+    for (const part of byId.values()) {
+      const code = draft.has(part.id) ? draft.get(part.id) : part.codigo;
+      const key = Utils.normalizeText(code).toLowerCase();
+      if (key && used.has(key)) errors.push('Código ' + code + ' repetido: ' + used.get(key).descricao + ' e ' + part.descricao + '.');
+      if (key) used.set(key,part);
+    }
+    if (errors.length) return {ok:false,errors};
+    const result = [];
+    for (const [id,codigo] of draft) {
+      const part = byId.get(id);
+      if (part.codigo === codigo) continue;
+      result.push({id,anterior:part.codigo,codigo});
+      part.codigo = codigo;
+    }
+    return {ok:true,value:result};
+  }
+
   function validatePart(state, data, editingId) {
     const errors = [];
     const automatico = !editingId && (data.codigoAutomatico === true || data.codigoAutomatico === 'true');
@@ -618,7 +650,7 @@ const Warehouse = (function () {
 
   return {
     findPart, activePart, balance, isLowStock, inventory, filterInventory,
-    validatePart, validatePartCode, updatePartCode, createPart, createParts, updatePart, deletePart, addEntry, addEntries, validateAdjustment, addAdjustment,
+    validatePart, validatePartCode, updatePartCode, updatePartCodes, createPart, createParts, updatePart, deletePart, addEntry, addEntries, validateAdjustment, addAdjustment,
     validateWithdrawal, registerWithdrawal, registerWithdrawals, registerSpendingWithdrawal, listTools, createTool, loanTool, returnTool, registerExternalPart, registerExternalParts, updateExternalPart, deleteExternalPart,
     movementsOf, withdrawals, deleteWithdrawal, externalParts,
   };
