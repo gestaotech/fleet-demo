@@ -23,40 +23,68 @@ const WarehouseScreens = (function () {
     return UI.badge('Normal', 'ok');
   }
 
-  /* Opções de manutenção aberta; data-veiculo permite filtrar quando o veículo muda. */
-  function openMaintenanceOptions(state, selectedId = '') {
-    return state.manutencoes
-      .filter(m => Maintenance.isOpen(m))
-      .map(m => {
-        const vehicle = Vehicles.find(state, m.veiculoId);
-        return `<option value="${esc(m.id)}" data-veiculo="${esc(m.veiculoId)}" ${m.id === selectedId ? 'selected' : ''}>${esc(m.id)} – ${esc(vehicle ? vehicle.placa : m.veiculoId)} (${esc(m.status)})</option>`;
-      })
-      .join('');
+  /* Somente manutenções do veículo selecionado; um vínculo histórico pode ser preservado na edição. */
+  function availableMaintenance(state, vehicleId, historicalId = '') {
+    if (!vehicleId) return [];
+    return (state.manutencoes || []).filter(m => m.veiculoId === vehicleId && (Maintenance.isOpen(m) || m.id === historicalId));
+  }
+  function openMaintenanceOptions(state, selectedId = '', vehicleId = '', historicalId = '') {
+    return availableMaintenance(state, vehicleId, historicalId).map(m => {
+      const date = m.dataEntrada ? ' · ' + Utils.formatDate(m.dataEntrada) : '';
+      const description = m.descricaoProblema ? ' · ' + m.descricaoProblema : '';
+      return `<option value="${esc(m.id)}" ${m.id === selectedId ? 'selected' : ''}>${esc(m.id)} — ${esc(m.status)}${esc(date)}${esc(description)}</option>`;
+    }).join('');
+  }
+  function maintenanceField() {
+    return '<label class="field">Manutenção vinculada (opcional)<select name="manutencaoId" disabled><option value="">Informe a placa do veículo</option></select><span class="hint" data-maintenance-status role="status" aria-live="polite">Digite ou selecione a placa para consultar as manutenções.</span></label>';
   }
 
-  /* Com veículo escolhido, mostra só as manutenções abertas dele; sem veículo, mostra todas. */
-  function bindVehicleMaintenanceFilter(form) {
+  function bindVehicleMaintenanceFilter(form, state, record = null) {
     const vehicle = form.querySelector('[name="veiculoId"]');
     const maintenance = form.querySelector('[name="manutencaoId"]');
-    if (!vehicle || !maintenance) return;
-    const apply = () => {
-      maintenance.querySelectorAll('option[data-veiculo]').forEach(opt => {
-        opt.hidden = Boolean(vehicle.value) && opt.dataset.veiculo !== vehicle.value;
-      });
-      if (maintenance.selectedOptions[0] && maintenance.selectedOptions[0].hidden) maintenance.value = '';
-    };
+    const hint = form.querySelector('[data-maintenance-status]');
+    if (!vehicle || !maintenance || !hint) return;
+    let previousVehicle = null;
+    let linkedAutomatically = false;
+    let candidates = [];
+    function updateHint() {
+      if (!vehicle.value) { hint.textContent = 'Digite ou selecione uma placa válida para consultar a manutenção.'; return; }
+      const selected = candidates.find(m => m.id === maintenance.value);
+      const count = candidates.filter(Maintenance.isOpen).length;
+      if (selected) {
+        hint.textContent = (linkedAutomatically ? 'Vinculada automaticamente: ' : 'Manutenção vinculada: ') + selected.id + ' — ' + selected.status +
+          (selected.descricaoProblema ? ' · ' + selected.descricaoProblema : '') + '.';
+      } else if (!count) hint.textContent = 'Nenhuma manutenção aberta para este veículo. Registro direto, sem vínculo.';
+      else hint.textContent = count === 1 ? '1 manutenção aberta disponível. Você optou por registrar sem vínculo.' : count + ' manutenções abertas. Selecione a manutenção desejada ou registre sem vínculo.';
+    }
+    function apply() {
+      const id = vehicle.value;
+      if (previousVehicle === id) return;
+      const originalVehicle = record && record.veiculoId === id;
+      const historicalId = originalVehicle ? record.manutencaoId || '' : '';
+      candidates = availableMaintenance(state, id, historicalId);
+      const open = candidates.filter(Maintenance.isOpen);
+      const preserved = originalVehicle && candidates.some(m => m.id === historicalId);
+      const auto = !originalVehicle && open.length === 1;
+      const selectedId = preserved ? historicalId : auto ? open[0].id : '';
+      maintenance.innerHTML = `<option value="">${id ? 'Sem manutenção vinculada (registro direto)' : 'Informe a placa do veículo'}</option>` + openMaintenanceOptions(state, selectedId, id, historicalId);
+      maintenance.value = selectedId;
+      maintenance.disabled = !id || !candidates.length;
+      linkedAutomatically = auto;
+      previousVehicle = id;
+      updateHint();
+    }
     vehicle.addEventListener('change', apply);
+    maintenance.addEventListener('change', () => { linkedAutomatically = false; updateHint(); });
     apply();
   }
-
-
 
   /* Retirada avulsa aceita várias peças na mesma operação; manutenção mantém o fluxo legado. */
   function withdrawalFormHtml(state, opts = {}) {
     const fixed = opts.maintenance || null;
     const vehicleField = fixed
       ? `<input type="hidden" name="veiculoId" value="${esc(fixed.veiculoId)}"><input type="hidden" name="manutencaoId" value="${esc(fixed.id)}"><div class="field"><span>Veículo</span><strong>${esc((Vehicles.find(state, fixed.veiculoId) || {}).placa || fixed.veiculoId)}</strong></div><div class="field"><span>Manutenção</span><strong>${esc(fixed.id)}</strong></div>`
-      : `<label class="field">Veículo de destino (digite a placa)${UI.searchField('vehicle', state, { id: 'withdrawal-veiculo', name: 'veiculoId', placeholder: 'Ex.: DEM1A01', required: true, apenasAtivos: true })}</label><label class="field">Manutenção vinculada (opcional)<select name="manutencaoId"><option value="">Retirada direta, sem manutenção</option>${openMaintenanceOptions(state)}</select></label>`;
+      : `<label class="field">Veículo de destino (digite a placa)${UI.searchField('vehicle', state, { id: 'withdrawal-veiculo', name: 'veiculoId', placeholder: 'Ex.: DEM1A01', required: true, apenasAtivos: true })}</label>${maintenanceField()}`;
     const partField = fixed
       ? `<label class="field full">Peça retirada (digite código ou descrição)${UI.searchField('part', state, { id: 'withdrawal-peca', name: 'pecaId', placeholder: 'Ex.: FLT-1001 ou filtro', required: true })}</label><label class="field">Quantidade<input name="quantidade" inputmode="decimal" required placeholder="Ex.: 1 ou 1/2"></label>`
       : `<div class="field full"><span>Peças e quantidades</span><div id="withdrawal-items" class="form-grid">${withdrawalPartRowHtml(state, 0)}</div><button type="button" class="btn btn-ghost" id="add-withdrawal-item">Adicionar outra peça</button></div>`;
@@ -66,7 +94,7 @@ const WarehouseScreens = (function () {
   function bindWithdrawalForm(form, state, ctx, opts = {}, onDone) {
     const syncSearch = UI.bindSearchFields(form, state);
     if (!opts.maintenance) {
-      bindVehicleMaintenanceFilter(form);
+      bindVehicleMaintenanceFilter(form, state);
       const items = form.querySelector('#withdrawal-items');
       const add = form.querySelector('#add-withdrawal-item');
       if (items && add) {
@@ -134,7 +162,7 @@ const WarehouseScreens = (function () {
          <input type="hidden" name="manutencaoId" value="${esc(fixed.id)}">
          <div class="field"><span>Veículo</span><strong>${esc((Vehicles.find(state, fixed.veiculoId) || {}).placa || fixed.veiculoId)}</strong></div>`
       : `<label class="field">Veículo (pesquise e selecione pela placa)${UI.searchField('vehicle', state, { id: 'external-veiculo', name: 'veiculoId', required: true, apenasAtivos: true, selectedId: editing?.veiculoId || '' })}</label>
-         <label class="field">Manutenção vinculada (opcional)<select name="manutencaoId"><option value="">Sem manutenção vinculada</option>${openMaintenanceOptions(state, editing?.manutencaoId || '')}</select></label>`;
+         ${maintenanceField()}`;
     return `
       <form class="card form-grid" data-form="external" novalidate>
         <div class="form-errors full" role="alert"></div>
@@ -152,7 +180,7 @@ const WarehouseScreens = (function () {
 
   function bindExternalForm(form, ctx, opts = {}, onDone) {
     const syncSearch = UI.bindSearchFields(form, ctx.state);
-    if (!opts.maintenance) bindVehicleMaintenanceFilter(form);
+    if (!opts.maintenance) bindVehicleMaintenanceFilter(form, ctx.state, opts.record || null);
     const items = form.querySelector('[data-external-items]');
     const add = form.querySelector('[data-add-external-item]');
     const button = form.querySelector('button[type="submit"]');
@@ -1448,7 +1476,7 @@ const WarehouseScreens = (function () {
   return {
     externalSpending, externalSpendingForm,
     stock, adminPartCodes, partForm, partCodeForm, entryForm, partHistory, withdrawals, tools: toolsScreen, external, usedParts,
-    withdrawalFormHtml, bindWithdrawalForm, externalFormHtml, bindExternalForm, openMaintenanceOptions,
+    withdrawalFormHtml, bindWithdrawalForm, externalFormHtml, bindExternalForm, openMaintenanceOptions, bindVehicleMaintenanceFilter,
   };
 })();
 

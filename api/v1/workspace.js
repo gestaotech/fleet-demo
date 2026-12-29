@@ -42,6 +42,8 @@ const {
   alteracoesExclusivasCodigoPecas,
   podeEditarCodigosSemAlmoxarifado,
   serializarCanonico,
+  dadosApoioAlmoxarifado,
+  validarNovosVinculosPecas,
 } = require("../../lib/workspace");
 
 const { assignPartCodes } = require("../../lib/part-codes");
@@ -146,7 +148,8 @@ function filtrarEstadoPorPermissao(estado, permissoes) {
     if (colecao === "configuracoes") {
       filtrado.configuracoes = permissoes.includes("admin") ? (estado.configuracoes || {}) : {};
     } else {
-      filtrado[colecao] = visiveis.has(colecao) ? (estado[colecao] || []) : [];
+      filtrado[colecao] = visiveis.has(colecao) ? (estado[colecao] || [])
+        : permissoes.includes("almoxarifado") ? dadosApoioAlmoxarifado(estado, colecao) : [];
     }
   }
   if (visiveis.has("pecas") && estado.sequenciasPecas) filtrado.sequenciasPecas = estado.sequenciasPecas;
@@ -183,6 +186,7 @@ async function responderGravacao(req, res, sessao) {
   if (atual.state.sequenciasPecas) novo.sequenciasPecas = atual.state.sequenciasPecas;
   // Campos ocultos na leitura são preservados no servidor; o cliente não pode apagá-los
   // ao salvar um módulo para o qual não possui permissão de escrita.
+  const visivel = filtrarEstadoPorPermissao(atual.state, sessao.permissoes);
   for (const [colecao, modulo] of Object.entries(COLECAO_MODULO)) {
     if (sessao.permissoes.includes("admin") || sessao.permissoes.includes(modulo)) continue;
     const valorPadrao = colecao === "configuracoes" ? {} : [];
@@ -191,8 +195,9 @@ async function responderGravacao(req, res, sessao) {
     const podeLerColecao = sessao.permissoes.includes("admin") ||
       sessao.permissoes.includes("relatorios") ||
       (sessao.permissoes.includes("manutencao") && ["veiculos", "pecas", "movimentacoes", "pecasExternas"].includes(colecao)) ||
-      (sessao.permissoes.includes("combustivel") && colecao === "veiculos");
-    if (podeLerColecao && serializarCanonico(recebidoColecao) !== serializarCanonico(atualColecao)) {
+      (sessao.permissoes.includes("combustivel") && colecao === "veiculos") ||
+      (sessao.permissoes.includes("almoxarifado") && ["veiculos", "manutencoes"].includes(colecao));
+    if (podeLerColecao && serializarCanonico(recebidoColecao) !== serializarCanonico(visivel[colecao] ?? valorPadrao)) {
       throw new ApiError(403, "SEM_PERMISSAO", `Seu perfil não pode alterar a coleção ${colecao}.`);
     }
     // Coleções ocultas na leitura são preservadas; coleções visíveis de apoio são somente leitura.
@@ -355,7 +360,7 @@ async function responderGravacao(req, res, sessao) {
 
   const pecasExcluidas = processarExclusoesPecas(atual.state, novo, sessao);
   const codigosPecas = assignPartCodes(atual.state, novo, sessao.permissoes.includes("admin"));
-  const invariantes = validarInvariantes(novo);
+  const invariantes = [...validarInvariantes(novo), ...validarNovosVinculosPecas(atual.state, novo)];
   if (invariantes.length) {
     throw new ApiError(422, "ESTADO_INVALIDO", invariantes[0], { erros: invariantes });
   }
