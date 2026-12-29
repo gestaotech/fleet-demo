@@ -69,10 +69,12 @@
     const codes = parts.map(p => sequenceCode(p.codigo)).filter(Boolean);
     const counters = typeof sequences === 'number' ? { [category]: sequences } : (sequences || {});
     const validCounter = key => Number.isSafeInteger(counters[key]) && counters[key] >= 0;
-    const numeric = validCounter('NUM') || codes.some(c => c.key === 'NUM');
+    const numeric = codes.some(c => c.key === 'NUM') || (!codes.length && validCounter('NUM'));
     const key = numeric ? 'NUM' : category;
     const matching = codes.filter(c => c.key === key);
-    const max = matching.reduce((n, c) => Math.max(n, c.n), validCounter(key) ? counters[key] : 0);
+    // O catálogo atual é a autoridade; um contador antigo pode conter um erro
+    // já corrigido pelo ADM. Use o contador apenas quando a série não tem registros.
+    const max = matching.length ? matching.reduce((n, c) => Math.max(n, c.n), 0) : (validCounter(key) ? counters[key] : 0);
     const width = numeric ? matching.reduce((w, c) => Math.max(w, c.width), 3) : 4;
     if (!Number.isSafeInteger(max + 1)) throw new Error('Limite da sequência de peças atingido.');
     return (numeric ? '' : category + '-') + String(max + 1).padStart(width, '0');

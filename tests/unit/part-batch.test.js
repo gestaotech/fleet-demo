@@ -100,7 +100,7 @@ for (const numeric of [false,true]) test('formulário permite adicionar e remove
   const fill=(row, data)=>{for(const control of row.controls) if(data[control.name]!==undefined)control.value=data[control.name];};
   fill(first,item()); first.controls.find(c=>c.name==='descricao').events.input();
   const suggested=first.preview.value;
-  if(numeric) assert.equal(suggested,'1031');
+  if(numeric) assert.equal(suggested,'1029');
   first.preview.value='CUSTOM-123'; first.preview.events.input();
   first.controls.find(c=>c.name==='categoria').value='FLT';
   first.controls.find(c=>c.name==='categoria').events.change();
@@ -110,7 +110,7 @@ for (const numeric of [false,true]) test('formulário permite adicionar e remove
   else { assert.match(first.preview.value,/^FLT-/); assert.notEqual(first.preview.value,suggested); }
   first.preview.value='CUSTOM-123'; first.preview.events.input();
   add.events.click(); add.events.click(); assert.equal(rows.length,3);
-  if(numeric) assert.deepEqual(rows.slice(1).map(row=>row.preview.value),['1031','1032']);
+  if(numeric) assert.deepEqual(rows.slice(1).map(row=>row.preview.value),['1029','1030']);
   rows[1].removeButton.events.click(); assert.equal(rows.length,2);
   assert.equal(rows[0],first); assert.equal(first.controls.find(c=>c.name==='descricao').value,'Pastilha de freio');
   const before=state.pecas.length;

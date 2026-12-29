@@ -62,9 +62,9 @@ test('cadastro automático preserva estoque inicial, códigos legados e gera IDs
 test('sequência considera códigos existentes, não reutiliza códigos removidos e resiste a contador enviado', () => {
   const old = { pecas:[{id:'old',codigo:'FLT-1001'}], sequenciasPecas:{FLT:1005} };
   const novo = { pecas:[...copy(old.pecas),{id:'new',codigo:'FLT-0001',categoria:'FLT',codigoAutomatico:true}], sequenciasPecas:{FLT:0} };
-  assert.equal(assignPartCodes(old,novo)[0].codigo,'FLT-1006');
+  assert.equal(assignPartCodes(old,novo)[0].codigo,'FLT-1002');
   const after = {pecas:[{id:'other',codigo:'FLT-0001',categoria:'FLT',codigoAutomatico:true}]};
-  assert.equal(assignPartCodes(novo,after)[0].codigo,'FLT-1007');
+  assert.equal(assignPartCodes(novo,after)[0].codigo,'FLT-1003');
   const edited = copy(novo); edited.pecas[1].codigo='FLT-9999';
   assert.deepEqual(assignPartCodes(novo,edited), []);
   assert.equal(edited.pecas[1].codigo,'FLT-9999');
@@ -186,5 +186,21 @@ test('cadastro simultâneo na sequência numérica não repete códigos e reserv
   assert.deepEqual(merged.conflicts,[]);
   assert.equal(assignPartCodes(a,merged.state)[0].codigo,'1037');
   assert.equal(merged.state.sequenciasPecas.NUM,1037);
-  assert.equal(C.nextCode('DIV',[{codigo:'1028'}],{NUM:1037}),'1038');
+  assert.equal(C.nextCode('DIV',[{codigo:'1028'}],{NUM:1037}),'1029');
+});
+
+test('sequência numérica real prevalece sobre contador inflado e códigos corrigidos pelo ADM', () => {
+  const base={pecas:[{id:'a',codigo:'1085'},{id:'b',codigo:'1087'},{id:'c',codigo:'1086'},{id:'d',codigo:'1087'}],movimentacoes:[],sequenciasPecas:{NUM:10475}};
+  assert.equal(C.nextCode('DIV',base.pecas,base.sequenciasPecas),'1088');
+  const state=copy(base);
+  assert.equal(W.createParts(state,[data('Filtro'),{...data('Pneu'),categoria:'PNE'}]).ok,true);
+  assert.deepEqual(state.pecas.slice(-2).map(p=>p.codigo),['1088','1089']);
+  assert.deepEqual(assignPartCodes(base,state,true).map(p=>p.codigo),['1088','1089']);
+  assert.equal(state.sequenciasPecas.NUM,1089);
+  const wrong={pecas:[{id:'a',codigo:'10475'},{id:'b',codigo:'1087'}],sequenciasPecas:{NUM:10475}};
+  const corrected={pecas:[{id:'a',codigo:'1086'},{id:'b',codigo:'1087'},{id:'new',codigoAutomatico:true,categoria:'FLT'}]};
+  assert.deepEqual(assignPartCodes(wrong,corrected,true).map(p=>p.codigo),['1088']);
+  assert.equal(corrected.sequenciasPecas.NUM,1088);
+  const archived=[{codigo:'1087'},{codigo:'1090',exclusao:{motivo:'Arquivada'}}];
+  assert.equal(C.nextCode('DIV',archived,{NUM:10475}),'1091');
 });
