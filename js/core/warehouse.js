@@ -624,7 +624,9 @@ const Warehouse = (function () {
 
   /* filtros: { from, to, veiculoId, pecaId } */
   function withdrawals(state, filters = {}) {
-    return state.movimentacoes
+    // A ordenação por data é estável: para retiradas do mesmo dia,
+    // exiba primeiro as últimas registradas, sem modificar o estado original.
+    return state.movimentacoes.slice().reverse()
       .filter(m => m.tipo === 'Saida')
       .filter(m => Utils.inPeriod(m.data, filters.from, filters.to))
       .filter(m => !filters.veiculoId || filters.veiculoId === 'Todos' || m.veiculoId === filters.veiculoId)
