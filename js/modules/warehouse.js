@@ -964,6 +964,69 @@ const WarehouseScreens = (function () {
       </section>`;
   }
 
+  function withdrawalActions(ctx, r) {
+    const permissions = ctx.user?.permissoes || [];
+    if (!permissions.includes('almoxarifado')) return '';
+    const protectedRecord = Vehicles.linkedWithdrawal(ctx.state,r.id) || Warehouse.findPart(ctx.state,r.pecaId)?.exclusao;
+    const disabled = protectedRecord ? ' disabled' : '';
+    return `<div class="row-actions"><button type="button" class="btn btn-ghost btn-small" data-edit-withdrawal="${esc(r.id)}" data-local-action${disabled}>Editar</button>${permissions.includes('admin') ? `<button type="button" class="btn btn-danger btn-small" data-delete-withdrawal="${esc(r.id)}" data-local-action${disabled}>Excluir retirada</button>` : ''}</div>${protectedRecord ? '<span class="hint">Histórico protegido: corrija a operação de origem.</span>' : ''}`;
+  }
+
+  function openWithdrawalEditor(editor, ctx, id, onDone) {
+    const r = (ctx.state.movimentacoes || []).find(m => m.id === id && m.tipo === 'Saida');
+    if (!r || !ctx.user?.permissoes?.includes('almoxarifado')) return;
+    if (Vehicles.linkedWithdrawal(ctx.state,id) || Warehouse.findPart(ctx.state,r.pecaId)?.exclusao) {
+      ctx.toast('Retirada vinculada ou peça excluída. Corrija a operação de origem.','error'); return;
+    }
+    const part = Warehouse.findPart(ctx.state,r.pecaId);
+    const vehicle = Vehicles.find(ctx.state,r.veiculoId);
+    editor.hidden = false;
+    editor.innerHTML = `<h2>Editar retirada</h2>
+      <p class="hint">${esc(part?.codigo || '')} · ${esc(part?.descricao || r.pecaId)} | Veículo: ${esc(vehicle?.placa || r.veiculoId)} | ${esc(r.manutencaoId || 'Sem manutenção')}</p>
+      <form class="form-grid" novalidate>
+        <div class="form-errors full" role="alert"></div>
+        <label class="field">Data da retirada<input name="data" type="date" required value="${esc(r.data)}"></label>
+        <label class="field">Quantidade<input name="quantidade" inputmode="decimal" required value="${esc(String(r.quantidade).replace('.',','))}"></label>
+        <label class="field">Valor unitário (R$)<input name="valorUnitario" inputmode="decimal" required value="${esc(moneyInput(r.valorUnitario))}"></label>
+        <label class="field">Responsável<input name="responsavel" required value="${esc(r.responsavel)}"></label>
+        <label class="field full">Observação<textarea name="observacao" rows="3">${esc(r.observacao || '')}</textarea></label>
+        <p class="hint full">A correção atualiza o saldo e o custo da retirada, mantendo a peça, o veículo e o vínculo originais.</p>
+        <div class="form-actions full"><button type="button" class="btn btn-ghost" data-cancel-withdrawal-edit data-local-action>Cancelar</button><button type="submit" class="btn btn-primary">Salvar alterações</button></div>
+      </form>`;
+    const form = editor.querySelector('form'), errors = form.querySelector('.form-errors');
+    const cancel = form.querySelector('[data-cancel-withdrawal-edit]'), submit = form.querySelector('[type="submit"]');
+    let sending = false, pending = null;
+    cancel.addEventListener('click', () => { if (!sending && !pending) {editor.hidden = true;editor.innerHTML = '';} });
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (sending || !ctx.user?.permissoes?.includes('almoxarifado')) return;
+      if (!pending) {
+        const current = Vehicles.historyRecord(ctx.state,r.veiculoId,'retirada',id);
+        if (!current) {UI.showErrors(errors,['Retirada não encontrada.']);return;}
+        const before = {...current};
+        const result = Vehicles.editHistoryRecord(ctx.state,r.veiculoId,'retirada',id,readForm(form));
+        if (!result.ok) {UI.showErrors(errors,result.errors);return;}
+        pending = {before, value:result.value};
+      }
+      sending = true; submit.disabled = true; cancel.disabled = true; UI.showErrors(errors,[]);
+      form.querySelectorAll('input,textarea').forEach(field=>field.disabled=true);
+      let saved = false;
+      try {saved = await ctx.save();} catch (_) {}
+      sending = false;
+      if (saved) {editor.hidden=true;editor.innerHTML='';ctx.toast('Retirada atualizada e saldo recalculado.');onDone();return;}
+      submit.disabled = false;
+      const error = ctx.lastSaveError;
+      if (['SEM_PERMISSAO','ESTADO_INVALIDO','RETIRADA_VINCULADA','PECA_EXCLUIDA'].includes(error?.code)) {
+        const current = Vehicles.historyRecord(ctx.state,r.veiculoId,'retirada',id);
+        if (current === pending.value) Object.assign(current,pending.before);
+        pending = null;cancel.disabled=false;
+        form.querySelectorAll('input,textarea').forEach(field=>field.disabled=false);
+        UI.showErrors(errors,[error.message || 'A alteração foi recusada.']);
+      } else UI.showErrors(errors,['Não foi possível confirmar a gravação. Tente salvar novamente ou recarregue o sistema para conferir.']);
+    });
+    editor.scrollIntoView?.({behavior:'smooth',block:'start'});
+  }
+
   /* Filtros de período, veículo e peça aplicados sobre a lista de retiradas. */
   function withdrawals(main, params, ctx) {
     const today = Utils.todayIso();
@@ -974,6 +1037,7 @@ const WarehouseScreens = (function () {
         <h2>Registrar retirada</h2>
         <div id="withdrawal-form-slot"></div>
       </section>
+      <section class="card" id="withdrawal-editor" hidden></section>
       <section class="card">
         <h2>Retiradas registradas</h2>
         <div class="filter-bar">
@@ -1007,7 +1071,8 @@ const WarehouseScreens = (function () {
           money(r.valorTotal),
           esc(r.origem),
         ];
-        return podeExcluir ? { cells, footer: `<button type="button" class="btn btn-danger btn-small" data-delete-withdrawal="${esc(r.id)}">Excluir retirada</button>` } : cells;
+        const actions = withdrawalActions(ctx,r);
+        return actions ? { cells, footer: actions } : cells;
       });
       main.querySelector('#withdrawal-list').innerHTML = table(
         [{ label: 'Data' }, { label: 'Peça' }, { label: 'Qtd.', align: 'right' }, { label: 'Veículo' }, { label: 'Responsável' },
@@ -1015,7 +1080,13 @@ const WarehouseScreens = (function () {
         rows,
         'Nenhuma retirada no período selecionado.',
       ) + `<p class="totals">Total de unidades: <strong>${report.totals.quantidade}</strong> · Valor total: <strong>${money(report.totals.valor)}</strong></p>`;
+      main.querySelectorAll('[data-edit-withdrawal]').forEach(button => button.addEventListener('click', () => {
+        const editor = main.querySelector('#withdrawal-editor');
+        if (!editor.hidden) { ctx.toast('Conclua ou cancele a edição atual antes de abrir outra.','error'); return; }
+        openWithdrawalEditor(editor,ctx,button.dataset.editWithdrawal,renderList);
+      }));
       if (podeExcluir) main.querySelectorAll('[data-delete-withdrawal]').forEach(button => button.addEventListener('click', async () => {
+        if (!main.querySelector('#withdrawal-editor').hidden) { ctx.toast('Conclua ou cancele a edição antes de excluir uma retirada.','error'); return; }
         if (!UI.confirmAction('Confirma a exclusão desta retirada? O saldo da peça será recomposto e o histórico/custos relacionados serão atualizados.')) return;
         const result = Warehouse.deleteWithdrawal(ctx.state, button.dataset.deleteWithdrawal);
         if (!result.ok) { ctx.toast(result.errors[0], 'error'); return; }
@@ -1476,7 +1547,7 @@ const WarehouseScreens = (function () {
   return {
     externalSpending, externalSpendingForm,
     stock, adminPartCodes, partForm, partCodeForm, entryForm, partHistory, withdrawals, tools: toolsScreen, external, usedParts,
-    withdrawalFormHtml, bindWithdrawalForm, externalFormHtml, bindExternalForm, openMaintenanceOptions, bindVehicleMaintenanceFilter,
+    withdrawalFormHtml, bindWithdrawalForm, externalFormHtml, bindExternalForm, openMaintenanceOptions, bindVehicleMaintenanceFilter, maintenanceField, withdrawalActions, openWithdrawalEditor,
   };
 })();
 

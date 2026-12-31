@@ -31,16 +31,6 @@ const OilScreens = (function () {
     return UI.badge(situacao, TONE[situacao] || 'muted');
   }
 
-  function maintenanceOptions(state, selectedId) {
-    return state.manutencoes
-      .filter(m => Maintenance.isOpen(m) || m.id === selectedId)
-      .map(m => {
-        const vehicle = Vehicles.find(state, m.veiculoId);
-        return `<option value="${esc(m.id)}" data-veiculo="${esc(m.veiculoId)}"${m.id === selectedId ? ' selected' : ''}>${esc(m.id)} – ${esc(vehicle ? vehicle.placa : m.veiculoId)} (${esc(m.status)})</option>`;
-      })
-      .join('');
-  }
-
   function list(main, params, ctx) {
     main.innerHTML = `
       ${pageHeader('Trocas de óleo', 'Controle por quilometragem e por tempo. Os intervalos são informados em cada troca — não existe intervalo universal.',
@@ -198,7 +188,7 @@ const OilScreens = (function () {
       main.innerHTML = `${pageHeader('Troca registrada com óleo do estoque')}
         <section class="card">
           <p>Esta troca usou óleo do almoxarifado e está ligada à retirada <strong>${esc(editing.movimentacaoId)}</strong>.</p>
-          <p class="muted">Para manter a consistência dos custos, o valor é o da retirada. Corrija a retirada de estoque em Almoxarifado → Retiradas.</p>
+          <p class="muted">Para manter a consistência dos custos e do estoque, a retirada vinculada é protegida. Corrija a quilometragem, os intervalos e a observação nos detalhes do veículo.</p>
           <a class="btn btn-ghost" href="#/manutencao/oleo">Voltar</a>
         </section>`;
       return;
@@ -228,9 +218,7 @@ const OilScreens = (function () {
         <label class="field">Valor unitário (R$/litro)<input name="valorUnitario" inputmode="decimal" value="${esc(current.valorUnitario)}" placeholder="0,00"></label>
         <label class="field">Intervalo em quilômetros<input name="intervaloKm" type="number" min="0" step="1" inputmode="numeric" value="${esc(current.intervaloKm)}" placeholder="Ex.: 10000"></label>
         <label class="field">Intervalo em meses<input name="intervaloMeses" type="number" min="0" step="1" inputmode="numeric" value="${esc(current.intervaloMeses)}" placeholder="Ex.: 6"></label>
-        <label class="field">Manutenção vinculada (opcional)
-          <select name="manutencaoId"><option value="">Sem vínculo</option>${maintenanceOptions(ctx.state, current.manutencaoId)}</select>
-        </label>
+        ${WarehouseScreens.maintenanceField()}
         ${!editing ? '<p class="hint full" data-part-hint>Digite o código ou a descrição e selecione um óleo cadastrado no almoxarifado. A troca fará a baixa automática do estoque.</p>' : ''}
         <fieldset class="field full" id="oil-stock-parts">
           <legend>Peças adicionais do almoxarifado (opcional)</legend>
@@ -255,7 +243,6 @@ const OilScreens = (function () {
 
     const formEl = main.querySelector('#oil-form');
     const veiculo = formEl.querySelector('[name="veiculoId"]');
-    const manutencao = formEl.querySelector('[name="manutencaoId"]');
     const peca = formEl.querySelector('[name="pecaId"]');
     const valorUnitario = formEl.querySelector('[name="valorUnitario"]');
     const kmHint = formEl.querySelector('[data-km-hint]');
@@ -266,12 +253,6 @@ const OilScreens = (function () {
       kmHint.textContent = km === null
         ? 'Sem quilometragem anterior registrada para este veículo.'
         : `Última quilometragem registrada: ${Utils.formatKm(km)}.`;
-    };
-    const updateMaintenanceFilter = () => {
-      manutencao.querySelectorAll('option[data-veiculo]').forEach(opt => {
-        opt.hidden = opt.dataset.veiculo !== veiculo.value;
-      });
-      if (manutencao.selectedOptions[0] && manutencao.selectedOptions[0].hidden) manutencao.value = '';
     };
     const updatePartHint = () => {
       if (!peca || !partHint) return;
@@ -289,10 +270,10 @@ const OilScreens = (function () {
 
     const stockParts = bindStockOilPartRows(formEl, ctx.state);
     const collectExternalParts = bindExternalOilPartRows(formEl);
-    veiculo.addEventListener('change', () => { updateKmHint(); updateMaintenanceFilter(); });
+    veiculo.addEventListener('change', updateKmHint);
     if (peca) peca.addEventListener('change', updatePartHint);
     updateKmHint();
-    updateMaintenanceFilter();
+    WarehouseScreens.bindVehicleMaintenanceFilter(formEl, ctx.state, editing);
     updatePartHint();
 
     formEl.addEventListener('submit', event => {
@@ -338,7 +319,7 @@ const OilScreens = (function () {
         <label class="field">Quantidade aplicada (litros)<input name="quantidade" inputmode="decimal" required value="${esc(current.quantidade)}" placeholder="Ex.: 28"></label>
         <label class="field">Intervalo em quilômetros<input name="intervaloKm" type="number" min="0" step="1" inputmode="numeric" value="${esc(current.intervaloKm ?? '')}" placeholder="Ex.: 10000"></label>
         <label class="field">Intervalo em meses<input name="intervaloMeses" type="number" min="0" step="1" inputmode="numeric" value="${esc(current.intervaloMeses ?? '')}" placeholder="Ex.: 6"></label>
-        <label class="field">Manutenção vinculada (opcional)<select name="manutencaoId"><option value="">Sem vínculo</option>${maintenanceOptions(state, current.manutencaoId || '')}</select></label>
+        ${WarehouseScreens.maintenanceField()}
         <fieldset class="field full" id="oil-stock-parts">
           <legend>Peças adicionais do almoxarifado (opcional)</legend>
           <p class="hint">Somente as peças escolhidas aqui geram retirada e baixa do estoque. O óleo comprado fora não movimenta o estoque interno.</p>
@@ -383,6 +364,7 @@ const OilScreens = (function () {
       const formEl = slot.querySelector('#oil-external-form');
       const stockParts = bindStockOilPartRows(formEl, ctx.state);
       const collectExternalParts = bindExternalOilPartRows(formEl);
+      WarehouseScreens.bindVehicleMaintenanceFilter(formEl, ctx.state, record);
       formEl.addEventListener('submit', event => {
         event.preventDefault();
         if (formEl.dataset.sending === 'true') return;
@@ -453,5 +435,5 @@ const OilScreens = (function () {
     renderList();
   }
 
-  return { list, form, external, situacaoBadge };
+  return { list, form, external, situacaoBadge, externalFormHtml };
 })();

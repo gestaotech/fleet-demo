@@ -251,7 +251,7 @@ const Oil = (function () {
       const manutencao = Maintenance.find(state, manutencaoId);
       if (!manutencao) errors.push('Manutenção vinculada não encontrada.');
       else if (manutencao.veiculoId !== data.veiculoId) errors.push('A manutenção vinculada pertence a outro veículo.');
-      else if ((pecaId || pecasExtras.length || pecasEstoque.length) && manutencao.status === 'Concluída') errors.push('Não é possível registrar peças em uma manutenção concluída.');
+      else if (manutencao.status === 'Concluída' && (!existing || existing.manutencaoId !== manutencaoId || existing.veiculoId !== data.veiculoId || pecaId || pecasExtras.length || pecasEstoque.length)) errors.push('Não é possível registrar uma troca ou peças em uma manutenção concluída.');
     }
 
     return {
@@ -348,7 +348,7 @@ const Oil = (function () {
     const record = find(state, id);
     if (!record) return { ok: false, errors: ['Troca de óleo não encontrada.'] };
     if (record.movimentacaoId) {
-      return { ok: false, errors: ['Esta troca usa óleo do almoxarifado. Altere a retirada de estoque correspondente ou registre uma nova troca.'] };
+      return { ok: false, errors: ['Esta troca usa óleo do almoxarifado. Corrija os campos permitidos nos detalhes do veículo; a retirada vinculada é protegida.'] };
     }
     const checked = validate(state, data, id);
     if (checked.errors.length) return { ok: false, errors: checked.errors };
@@ -363,10 +363,10 @@ const Oil = (function () {
       record.responsavel !== checked.value.responsavel
     );
     if (dadosDaRetiradaAlterados) {
-      return { ok: false, errors: ['As peças do almoxarifado já geraram retiradas. Para preservar o histórico, não altere veículo, data, manutenção ou responsável nesta edição; ajuste as retiradas pelo Almoxarifado.'] };
+      return { ok: false, errors: ['As peças do almoxarifado já geraram retiradas. Para preservar o histórico, não altere veículo, data, manutenção ou responsável nesta edição; a retirada vinculada permanece protegida.'] };
     }
     if (idsAntigos.length && !pecasSemAlteracao) {
-      return { ok: false, errors: ['As peças do almoxarifado desta troca já geraram retiradas. Para preservar o histórico, não é possível alterá-las nesta tela; registre uma nova troca ou ajuste as retiradas no almoxarifado.'] };
+      return { ok: false, errors: ['As peças do almoxarifado desta troca já geraram retiradas. Para preservar o histórico, não é possível alterá-las nesta tela; a retirada vinculada permanece protegida.'] };
     }
     const extraMovimentacaoIds = idsAntigos.slice();
     if (!idsAntigos.length) {

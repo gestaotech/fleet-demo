@@ -44,6 +44,7 @@ const {
   serializarCanonico,
   dadosApoioAlmoxarifado,
   validarNovosVinculosPecas,
+  validarRetiradasVinculadas,
 } = require("../../lib/workspace");
 
 const { assignPartCodes } = require("../../lib/part-codes");
@@ -358,6 +359,9 @@ async function responderGravacao(req, res, sessao) {
     }
   }
 
+  if (validarRetiradasVinculadas(atual.state, novo).length) {
+    throw new ApiError(422, "RETIRADA_VINCULADA", "Esta retirada pertence a outra operação. Corrija o registro de origem para preservar os custos e o estoque.");
+  }
   const pecasExcluidas = processarExclusoesPecas(atual.state, novo, sessao);
   const codigosPecas = assignPartCodes(atual.state, novo, sessao.permissoes.includes("admin"));
   const invariantes = [...validarInvariantes(novo), ...validarNovosVinculosPecas(atual.state, novo)];
