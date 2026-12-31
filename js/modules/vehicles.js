@@ -241,7 +241,7 @@ const VehicleScreens = (function () {
   function recordAllowed(ctx, type, r, deletion = false) {
     const permissions = ctx.user?.permissoes || [];
     if (!r || !permissions.includes(recordModules[type])) return false;
-    if (type === 'retirada' && Vehicles.linkedWithdrawal(ctx.state,r.id)) return false;
+    if (type === 'retirada' && (Warehouse.findPart(ctx.state,r.pecaId)?.exclusao || (deletion && Vehicles.linkedWithdrawal(ctx.state,r.id)))) return false;
     if (!deletion) return true;
     if (!permissions.includes('admin')) return false;
     if (type === 'oleo' && (r.movimentacaoId || (r.extraMovimentacaoIds || []).length) && !permissions.includes('almoxarifado')) return false;
@@ -249,7 +249,7 @@ const VehicleScreens = (function () {
   }
   function recordActions(ctx, vehicleId, type, id) {
     const r = Vehicles.historyRecord(ctx.state,vehicleId,type,id);
-    if (!recordAllowed(ctx,type,r)) return type === 'retirada' && r && Vehicles.linkedWithdrawal(ctx.state,id) ? '<span class="muted small">Corrija a operação de origem</span>' : '—';
+    if (!recordAllowed(ctx,type,r)) return '—';
     const attrs = `data-record-type="${esc(type)}" data-record-id="${esc(id)}" data-local-action`;
     let edit = `<button type="button" class="btn btn-ghost btn-small" data-record-action="edit" ${attrs}>Editar</button>`;
     if (type === 'abastecimento') edit = `<a class="link" href="#/combustivel/${encodeURIComponent(id)}/editar">Editar</a>`;

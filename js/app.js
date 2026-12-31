@@ -134,6 +134,14 @@ const App = (function () {
     (target.pecas || []).forEach(p => { if (codes.has(p.id)) p.codigo = codes.get(p.id); });
   }
 
+  // O servidor sincroniza os registros derivados da retirada na mesma gravação.
+  function aplicarRetiradasAtualizadas(target, updates) {
+    for (const key of ['trocasOleo','gastosExternos']) {
+      const byId = new Map((updates?.[key] || []).map(r => [r.id,r]));
+      (target?.[key] || []).forEach(r => { if (byId.has(r.id)) Object.assign(r,cloneState(byId.get(r.id))); });
+    }
+  }
+
   let lastSaveError = null;
 
   /* Salva com mesclagem otimista quando outro usuário grava primeiro. */
@@ -152,6 +160,8 @@ const App = (function () {
       if (result.ok) {
         aplicarCodigosPecas(localSnapshot, result.codigosPecas, result.sequenciasPecas, result.pecasExcluidas);
         aplicarCodigosPecas(state, result.codigosPecas, result.sequenciasPecas, result.pecasExcluidas);
+        aplicarRetiradasAtualizadas(localSnapshot, result.retiradasAtualizadas);
+        aplicarRetiradasAtualizadas(state, result.retiradasAtualizadas);
         revision = result.revision; baseState = cloneState(localSnapshot);
         syncBanner = ''; refreshBanner(); return true;
       }
@@ -178,6 +188,7 @@ const App = (function () {
           const salvo = await Storage.save(mesclado.state, remoto.revision);
           if (salvo.ok) {
             aplicarCodigosPecas(mesclado.state, salvo.codigosPecas, salvo.sequenciasPecas, salvo.pecasExcluidas);
+            aplicarRetiradasAtualizadas(mesclado.state, salvo.retiradasAtualizadas);
             revision = salvo.revision; baseState = cloneState(mesclado.state);
             state = cloneState(mesclado.state);
             syncBanner = ''; refreshBanner();

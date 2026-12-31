@@ -32,7 +32,7 @@ test('excluir troca de óleo remove apenas saídas próprias, preserva outros re
   const a={id:'MOV-NEW1',tipo:'Saida',pecaId:'PEC-001',quantidade:1,valorUnitario:1,veiculoId:t.veiculoId,data:t.data};
   const b={...a,id:'MOV-NEW2',pecaId:'PEC-002'};
   s.movimentacoes.push(a,b); t.movimentacaoId=a.id;t.extraMovimentacaoIds=[b.id];t.origem='Estoque';
-  assert.equal(V.editHistoryRecord(s,t.veiculoId,'retirada',a.id,a).ok,false);
+  assert.equal(V.editHistoryRecord(s,t.veiculoId,'retirada',a.id,{...a,responsavel:'Teste'}).ok,true);
   assert.equal(V.deleteHistoryRecord(s,t.veiculoId,'retirada',a.id).ok,false);
   assert.equal(V.editHistoryRecord(s,t.veiculoId,'oleo',t.id,{quilometragem:'47000',intervaloKm:'5000',intervaloMeses:'6',observacao:'Corrigida'}).ok,true);
   assert.equal(t.quilometragem,47000);

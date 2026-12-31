@@ -967,16 +967,18 @@ const WarehouseScreens = (function () {
   function withdrawalActions(ctx, r) {
     const permissions = ctx.user?.permissoes || [];
     if (!permissions.includes('almoxarifado')) return '';
-    const protectedRecord = Vehicles.linkedWithdrawal(ctx.state,r.id) || Warehouse.findPart(ctx.state,r.pecaId)?.exclusao;
-    const disabled = protectedRecord ? ' disabled' : '';
-    return `<div class="row-actions"><button type="button" class="btn btn-ghost btn-small" data-edit-withdrawal="${esc(r.id)}" data-local-action${disabled}>Editar</button>${permissions.includes('admin') ? `<button type="button" class="btn btn-danger btn-small" data-delete-withdrawal="${esc(r.id)}" data-local-action${disabled}>Excluir retirada</button>` : ''}</div>${protectedRecord ? '<span class="hint">Histórico protegido: corrija a operação de origem.</span>' : ''}`;
+    const archived = Boolean(Warehouse.findPart(ctx.state,r.pecaId)?.exclusao);
+    const linked = Vehicles.linkedWithdrawal(ctx.state,r.id);
+    const editDisabled = archived ? ' disabled' : '';
+    const deleteDisabled = archived || linked ? ' disabled' : '';
+    return `<div class="row-actions"><button type="button" class="btn btn-ghost btn-small" data-edit-withdrawal="${esc(r.id)}" data-local-action${editDisabled}>Editar</button>${permissions.includes('admin') ? `<button type="button" class="btn btn-danger btn-small" data-delete-withdrawal="${esc(r.id)}" data-local-action${deleteDisabled}>Excluir retirada</button>` : ''}</div>${archived ? '<span class="hint">Histórico de peça excluída protegido.</span>' : linked ? '<span class="hint">Retirada vinculada: a edição atualiza os custos de origem.</span>' : ''}`;
   }
 
   function openWithdrawalEditor(editor, ctx, id, onDone) {
     const r = (ctx.state.movimentacoes || []).find(m => m.id === id && m.tipo === 'Saida');
     if (!r || !ctx.user?.permissoes?.includes('almoxarifado')) return;
-    if (Vehicles.linkedWithdrawal(ctx.state,id) || Warehouse.findPart(ctx.state,r.pecaId)?.exclusao) {
-      ctx.toast('Retirada vinculada ou peça excluída. Corrija a operação de origem.','error'); return;
+    if (Warehouse.findPart(ctx.state,r.pecaId)?.exclusao) {
+      ctx.toast('O histórico de peça excluída está protegido.','error'); return;
     }
     const part = Warehouse.findPart(ctx.state,r.pecaId);
     const vehicle = Vehicles.find(ctx.state,r.veiculoId);
@@ -990,7 +992,7 @@ const WarehouseScreens = (function () {
         <label class="field">Valor unitário (R$)<input name="valorUnitario" inputmode="decimal" required value="${esc(moneyInput(r.valorUnitario))}"></label>
         <label class="field">Responsável<input name="responsavel" required value="${esc(r.responsavel)}"></label>
         <label class="field full">Observação<textarea name="observacao" rows="3">${esc(r.observacao || '')}</textarea></label>
-        <p class="hint full">A correção atualiza o saldo e o custo da retirada, mantendo a peça, o veículo e o vínculo originais.</p>
+        <p class="hint full">A correção atualiza o saldo e o custo da retirada e da operação vinculada, mantendo a peça, o veículo e o vínculo originais. A data da retirada é independente da data da troca de óleo.</p>
         <div class="form-actions full"><button type="button" class="btn btn-ghost" data-cancel-withdrawal-edit data-local-action>Cancelar</button><button type="submit" class="btn btn-primary">Salvar alterações</button></div>
       </form>`;
     const form = editor.querySelector('form'), errors = form.querySelector('.form-errors');

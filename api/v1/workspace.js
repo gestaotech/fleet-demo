@@ -45,6 +45,7 @@ const {
   dadosApoioAlmoxarifado,
   validarNovosVinculosPecas,
   validarRetiradasVinculadas,
+  sincronizarRetiradasVinculadas,
 } = require("../../lib/workspace");
 
 const { assignPartCodes } = require("../../lib/part-codes");
@@ -360,9 +361,10 @@ async function responderGravacao(req, res, sessao) {
   }
 
   if (validarRetiradasVinculadas(atual.state, novo).length) {
-    throw new ApiError(422, "RETIRADA_VINCULADA", "Esta retirada pertence a outra operação. Corrija o registro de origem para preservar os custos e o estoque.");
+    throw new ApiError(422, "RETIRADA_VINCULADA", "Não é possível excluir ou alterar os vínculos de uma retirada vinculada. Verifique também os campos da correção.");
   }
   const pecasExcluidas = processarExclusoesPecas(atual.state, novo, sessao);
+  const sincronizadas = sincronizarRetiradasVinculadas(atual.state, novo);
   const codigosPecas = assignPartCodes(atual.state, novo, sessao.permissoes.includes("admin"));
   const invariantes = [...validarInvariantes(novo), ...validarNovosVinculosPecas(atual.state, novo)];
   if (invariantes.length) {
@@ -374,7 +376,7 @@ async function responderGravacao(req, res, sessao) {
     JSON.stringify(novo),
     sessao.usuario.id,
     base,
-    JSON.stringify({ colecoesAlteradas: alteradas, revisaoAnterior: base, ajustesRegistrados: ajustes.novos.map((m) => m.id), pecasExcluidas: pecasExcluidas.map(p => p.id), codigosPecasAlterados: alteracoesExclusivasCodigoPecas(atual.state, novo) || [] }),
+    JSON.stringify({ colecoesAlteradas: colecoesAlteradas(atual.state, novo), revisaoAnterior: base, ajustesRegistrados: ajustes.novos.map((m) => m.id), pecasExcluidas: pecasExcluidas.map(p => p.id), codigosPecasAlterados: alteracoesExclusivasCodigoPecas(atual.state, novo) || [] }),
     hashIp(req),
     userAgent(req),
   ]);
@@ -387,7 +389,9 @@ async function responderGravacao(req, res, sessao) {
   }
 
   const podeLerPecas = sessao.permissoes.some(p => ["admin", "almoxarifado", "manutencao", "relatorios"].includes(p));
-  enviarDados(res, 200, { revision: Number(gravado[0].revision), ...(codigosPecas.length ? { codigosPecas } : {}), ...(pecasExcluidas.length ? { pecasExcluidas } : {}), ...(podeLerPecas && novo.sequenciasPecas ? { sequenciasPecas: novo.sequenciasPecas } : {}) });
+  const visiveisAposGravar = filtrarEstadoPorPermissao(novo, sessao.permissoes);
+  const retiradasAtualizadas = Object.fromEntries(Object.entries(sincronizadas).map(([key, rows]) => [key, rows.filter(r => visiveisAposGravar[key].some(v => v.id === r.id))]));
+  enviarDados(res, 200, { retiradasAtualizadas, revision: Number(gravado[0].revision), ...(codigosPecas.length ? { codigosPecas } : {}), ...(pecasExcluidas.length ? { pecasExcluidas } : {}), ...(podeLerPecas && novo.sequenciasPecas ? { sequenciasPecas: novo.sequenciasPecas } : {}) });
 }
 
 async function handler(req, res) {
